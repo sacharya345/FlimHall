@@ -86,7 +86,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Oulu — Auditorium 1 (100 seats)',
       city: 'oulu',
-      available_seats: 96
+      available_seats: 100
     },
     {
       id: movieId * 100 + 2,
@@ -95,7 +95,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Oulu — Auditorium 2 (200 seats)',
       city: 'oulu',
-      available_seats: 194
+      available_seats: 200
     },
     {
       id: movieId * 100 + 3,
@@ -104,7 +104,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Tampere — Auditorium 1 (100 seats)',
       city: 'tampere',
-      available_seats: 95
+      available_seats: 100
     },
     {
       id: movieId * 100 + 4,
@@ -113,7 +113,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Tampere — Auditorium 2 (200 seats)',
       city: 'tampere',
-      available_seats: 192
+      available_seats: 200
     }
   ];
 }
@@ -137,7 +137,7 @@ function buildFallbackSeats(screening) {
       const label = `${String.fromCharCode(65 + r)}${c}`;
       seats.push({
         label,
-        available: !(r === 3 && (c === 5 || c === 6))
+        available: true
       });
     }
   }
@@ -201,6 +201,10 @@ function MovieCard({ movie, onSelect }) {
 export default function HomePage() {
   const [view, setView] = useState('movies');
   const [locationFilter, setLocationFilter] = useState('all');
+  const [showAuditoriumExplorer, setShowAuditoriumExplorer] = useState(false);
+  const [previewAuditoriumId, setPreviewAuditoriumId] = useState(1);
+  const [previewSelectedSeats, setPreviewSelectedSeats] = useState([]);
+  const [previewWheelchairSpaces, setPreviewWheelchairSpaces] = useState(0);
   const [movies, setMovies] = useState(FALLBACK_MOVIES);
   const [genres, setGenres] = useState(() => [...new Set(FALLBACK_MOVIES.map((m) => m.genre))]);
   const [search, setSearch] = useState('');
@@ -1201,6 +1205,37 @@ export default function HomePage() {
     return true;
   });
 
+  const visibleExplorerAuditoriums = FLIMHALL_AUDITORIUMS.filter(
+    (aud) => locationFilter === 'all' || aud.city === locationFilter
+  );
+  const activePreviewAuditorium =
+    visibleExplorerAuditoriums.find((aud) => aud.id === previewAuditoriumId) ||
+    visibleExplorerAuditoriums[0] ||
+    FLIMHALL_AUDITORIUMS[0];
+  const previewSeatData = buildFallbackSeats({
+    id: activePreviewAuditorium.id,
+    auditorium: activePreviewAuditorium.name,
+    starts_at: '2026-12-01T18:00:00.000Z',
+    base_price: 14
+  });
+
+  function handleLocationPillClick(nextFilter) {
+    if (locationFilter === nextFilter && showAuditoriumExplorer) {
+      setShowAuditoriumExplorer(false);
+      return;
+    }
+    setLocationFilter(nextFilter);
+    setShowAuditoriumExplorer(true);
+    const matching = FLIMHALL_AUDITORIUMS.filter(
+      (aud) => nextFilter === 'all' || aud.city === nextFilter
+    );
+    if (matching.length > 0 && !matching.some((aud) => aud.id === previewAuditoriumId)) {
+      setPreviewAuditoriumId(matching[0].id);
+      setPreviewSelectedSeats([]);
+      setPreviewWheelchairSpaces(0);
+    }
+  }
+
   return (
     <main className="site-shell">
       <header className="topbar">
@@ -1252,25 +1287,124 @@ export default function HomePage() {
         <button
           type="button"
           className={locationFilter === 'all' ? 'loc-pill active' : 'loc-pill'}
-          onClick={() => setLocationFilter('all')}
+          aria-expanded={showAuditoriumExplorer && locationFilter === 'all'}
+          onClick={() => handleLocationPillClick('all')}
         >
           All Locations (4 Auditoriums · Oulu &amp; Tampere)
         </button>
         <button
           type="button"
           className={locationFilter === 'oulu' ? 'loc-pill active' : 'loc-pill'}
-          onClick={() => setLocationFilter('oulu')}
+          aria-expanded={showAuditoriumExplorer && locationFilter === 'oulu'}
+          onClick={() => handleLocationPillClick('oulu')}
         >
           FlimHall Oulu · Auditorium 1 (100 seats) &amp; Auditorium 2 (200 seats)
         </button>
         <button
           type="button"
           className={locationFilter === 'tampere' ? 'loc-pill active' : 'loc-pill'}
-          onClick={() => setLocationFilter('tampere')}
+          aria-expanded={showAuditoriumExplorer && locationFilter === 'tampere'}
+          onClick={() => handleLocationPillClick('tampere')}
         >
           FlimHall Tampere · Auditorium 1 (100 seats) &amp; Auditorium 2 (200 seats)
         </button>
       </div>
+
+      {showAuditoriumExplorer && (
+        <section className="auditorium-explorer-panel" aria-label="Auditorium explorer">
+          <div className="auditorium-explorer-header">
+            <div>
+              <span className="section-kicker">
+                FLIMHALL AUDITORIUMS · CLICK ANY AUDITORIUM CARD TO INSPECT ITS SEAT MAP
+              </span>
+              <h2>
+                {locationFilter === 'oulu'
+                  ? 'FlimHall Oulu — Auditorium 1 & Auditorium 2'
+                  : locationFilter === 'tampere'
+                    ? 'FlimHall Tampere — Auditorium 1 & Auditorium 2'
+                    : 'All FlimHall Auditoriums (Oulu & Tampere)'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => setShowAuditoriumExplorer(false)}
+              aria-label="Close auditorium view"
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="auditorium-cards-grid">
+            {visibleExplorerAuditoriums.map((aud) => {
+              const isSelected = activePreviewAuditorium.id === aud.id;
+              return (
+                <div
+                  key={aud.id}
+                  role="button"
+                  tabIndex={0}
+                  className={isSelected ? 'auditorium-info-card active' : 'auditorium-info-card'}
+                  onClick={() => {
+                    setPreviewAuditoriumId(aud.id);
+                    setPreviewSelectedSeats([]);
+                    setPreviewWheelchairSpaces(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setPreviewAuditoriumId(aud.id);
+                      setPreviewSelectedSeats([]);
+                      setPreviewWheelchairSpaces(0);
+                    }
+                  }}
+                >
+                  <div className="auditorium-card-top">
+                    <span className="auditorium-city-badge">{aud.city.toUpperCase()}</span>
+                    <span className="auditorium-cap-badge">{aud.capacity} SEATS</span>
+                  </div>
+                  <h3>{aud.name}</h3>
+                  <p>
+                    {aud.rows} rows × {aud.cols} seats/row
+                    {aud.rows > 12 ? ' (Row 13 & Seat #13 skipped)' : ' (Seat #13 skipped)'} · ♿ 10 Open
+                    Wheelchair Spaces in front of Row 1 (20% OFF)
+                  </p>
+                  <div className="auditorium-card-actions">
+                    <span className="auditorium-view-indicator">
+                      {isSelected ? '✓ Viewing Auditorium Layout Below' : 'Click to View Auditorium Layout →'}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLocationFilter(aud.city);
+                        setShowAuditoriumExplorer(false);
+                        setView('movies');
+                        document.getElementById('movie-list')?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                    >
+                      Browse movies for {aud.city === 'oulu' ? 'Oulu' : 'Tampere'} ↓
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="auditorium-preview-seatmap">
+            <SeatMap
+              auditoriumName={`${activePreviewAuditorium.name} — Interactive Auditorium Layout Preview`}
+              seats={previewSeatData.seats}
+              selectedSeats={previewSelectedSeats}
+              onChangeSelectedSeats={setPreviewSelectedSeats}
+              wheelchairSpaces={previewWheelchairSpaces}
+              onChangeWheelchairSpaces={setPreviewWheelchairSpaces}
+              holdSecondsRemaining={0}
+              onNotify={(msg) => setNotice(msg)}
+            />
+          </div>
+        </section>
+      )}
 
       <div className="message-region" aria-live="polite">
         {error && (
