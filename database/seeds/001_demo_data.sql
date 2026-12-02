@@ -3,7 +3,7 @@
 BEGIN;
 INSERT INTO auditoriums (name, seat_rows, seat_columns) VALUES
   ('Oulu Auditorium 1', 10, 10),
-  ('Oulu Auditorium 2', 20, 10),
+  ('Ouluu Auditorium 2', 20, 10),
   ('Tampere Auditorium 1', 10, 10),
   ('Tampere Auditorium 2', 20, 10)
 ON CONFLICT (name) DO NOTHING;
