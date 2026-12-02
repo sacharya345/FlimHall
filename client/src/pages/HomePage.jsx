@@ -303,9 +303,17 @@ export default function HomePage() {
   const selectedMovieId = selectedMovie?.id;
   const selectedScreeningId = selectedScreening?.id;
 
+  const MAX_TICKETS_PER_PAYMENT = 6;
   const totalSelectedTickets = selectedSeats.length + wheelchairSpaces;
 
   function updateSelectedSeats(nextSeats) {
+    if (nextSeats.length + wheelchairSpaces > MAX_TICKETS_PER_PAYMENT) {
+      setError(
+        'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets (e.g. 7 tickets), please complete your first payment for up to 6 tickets, then make a second payment for the remaining tickets.'
+      );
+      return;
+    }
+    setError('');
     setSelectedSeats(nextSeats);
     if (childSeatCount > nextSeats.length) {
       setChildSeatCount(nextSeats.length);
@@ -316,6 +324,13 @@ export default function HomePage() {
   }
 
   function updateWheelchairSpaces(nextCount) {
+    if (selectedSeats.length + nextCount > MAX_TICKETS_PER_PAYMENT) {
+      setError(
+        'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets (e.g. 7 tickets), please complete your first payment for up to 6 tickets, then make a second payment for the remaining tickets.'
+      );
+      return;
+    }
+    setError('');
     setWheelchairSpaces(nextCount);
     if (!selectedSeats.length && !nextCount) {
       setHoldSeconds(15 * 60);
@@ -552,8 +567,18 @@ export default function HomePage() {
         webhookEvent: enrichedBooking.webhook_event,
         paymentStatus: paymentMode === 'online' ? 'paid' : 'UNPAID'
       });
+      const bookedSet = new Set(selectedSeats);
+      setSeatData((prev) =>
+        prev
+          ? {
+              ...prev,
+              seats: prev.seats.map((s) => (bookedSet.has(s.label) ? { ...s, available: false } : s))
+            }
+          : prev
+      );
       setSelectedSeats([]);
       setWheelchairSpaces(0);
+      setChildSeatCount(0);
       setShowPaymentModal(false);
       setStripeSession(null);
       setStripeDeclineError('');
@@ -593,8 +618,18 @@ export default function HomePage() {
           webhookEvent: demoBooking.webhook_event,
           paymentStatus: paymentMode === 'online' ? 'paid' : 'UNPAID'
         });
+        const bookedSet = new Set(selectedSeats);
+        setSeatData((prev) =>
+          prev
+            ? {
+                ...prev,
+                seats: prev.seats.map((s) => (bookedSet.has(s.label) ? { ...s, available: false } : s))
+              }
+            : prev
+        );
         setSelectedSeats([]);
         setWheelchairSpaces(0);
+        setChildSeatCount(0);
         setShowPaymentModal(false);
         setStripeSession(null);
         setStripeDeclineError('');
@@ -613,16 +648,17 @@ export default function HomePage() {
   async function submitBooking(event) {
     event.preventDefault();
 
+    if (totalSelectedTickets > MAX_TICKETS_PER_PAYMENT) {
+      setError(
+        'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets, please complete payment for up to 6 tickets first, then make a second payment for the remaining tickets.'
+      );
+      return;
+    }
+
     if (paymentMode === 'counter') {
       if (!customerAccount) {
         setError(
           'To reserve seats and pay at the theater counter, please sign in to a Customer Account first (or choose Pay Online).'
-        );
-        return;
-      }
-      if (totalSelectedTickets > 6) {
-        setError(
-          'Counter reservations are limited to a maximum of 6 tickets. For more than 6 tickets paid later, please call the theater directly.'
         );
         return;
       }
@@ -635,6 +671,12 @@ export default function HomePage() {
   }
 
   function startStripeCheckout() {
+    if (totalSelectedTickets > MAX_TICKETS_PER_PAYMENT) {
+      setError(
+        'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets, please complete your first payment for up to 6 tickets, then make a second payment for the remaining tickets.'
+      );
+      return;
+    }
     if (!customer.name.trim() || !customer.email.trim() || !totalSelectedTickets) {
       setError('Please enter your name and email before proceeding to Stripe Checkout.');
       return;
@@ -1598,7 +1640,7 @@ export default function HomePage() {
                             onChange={() => setPaymentMode('online')}
                           />
                           <strong>1. Pay Online Now (Guest or Member)</strong>
-                          <small>No account required · Instant confirmation · Paid tickets cannot be cancelled</small>
+                          <small>No account required · Max 6 tickets per payment · For 7+ tickets, complete a 2nd payment</small>
                         </label>
                         <label className={`mode-card ${paymentMode === 'counter' ? 'active' : ''}`}>
                           <input
@@ -1609,7 +1651,7 @@ export default function HomePage() {
                             onChange={() => setPaymentMode('counter')}
                           />
                           <strong>2. Reserve &amp; Pay at Theater Counter</strong>
-                          <small>Requires Customer Account · Max 6 tickets · Collect 2h before showtime</small>
+                          <small>Requires Customer Account · Max 6 tickets per booking · Collect 2h before showtime</small>
                         </label>
                       </div>
                     </div>
@@ -1677,7 +1719,8 @@ export default function HomePage() {
                           {combinedBookingItems.length
                             ? combinedBookingItems.join(' + ')
                             : 'Select your seats or open wheelchair space'}{' '}
-                          · {totalSelectedTickets} {totalSelectedTickets === 1 ? 'ticket' : 'tickets'}
+                          · {totalSelectedTickets} / {MAX_TICKETS_PER_PAYMENT}{' '}
+                          {totalSelectedTickets === 1 ? 'ticket' : 'tickets'} (max 6 per payment)
                         </span>
                         <small className="seat-rule-sub">
                           {adultSeatCount} Adult (€{unitBasePrice.toFixed(2)})
@@ -1686,6 +1729,9 @@ export default function HomePage() {
                             ? ` · ${wheelchairSpaces} Wheelchair Open Space (20% OFF: €${unitWheelchairPrice.toFixed(2)})`
                             : ''}
                           {loyaltyDiscountActive ? ' · Member 10-Ticket 50% OFF Bundle applied' : ''}
+                          {totalSelectedTickets === MAX_TICKETS_PER_PAYMENT
+                            ? ' · Need 7+ tickets? Complete this payment, then book the extra tickets in a 2nd payment.'
+                            : ''}
                         </small>
                       </div>
                       <strong>€{computedTotalPriceEur}</strong>
@@ -1945,6 +1991,22 @@ export default function HomePage() {
                         ? 'Counter reservation saved. Please collect and pay at least 2 hours before showtime.'
                         : '✓ Verified via Stripe Hosted Checkout & webhook event checkout.session.completed. Paid tickets are final and cannot be cancelled.'}
                     </p>
+                    <div className="form-actions" style={{ marginTop: '14px' }}>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => {
+                          setBookingResult(null);
+                          setSelectedSeats([]);
+                          setWheelchairSpaces(0);
+                          setChildSeatCount(0);
+                          setHoldSeconds(15 * 60);
+                          setNotice('Ready for your next payment — select up to 6 additional tickets for this screening.');
+                        }}
+                      >
+                        Need more than 6 tickets? Book additional seats (2nd payment) →
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

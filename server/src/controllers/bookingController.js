@@ -135,9 +135,12 @@ export async function createBooking(req, res) {
     || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
     throw httpError(400, 'A name and valid email address are required.');
   }
-  if (seats.length === 0 || seats.length > 12
+  if (seats.length === 0 || seats.length > 6
     || seats.some((seat) => !/^[A-Z]\d{1,2}$/.test(seat))) {
-    throw httpError(400, 'Choose between 1 and 12 valid seats.');
+    throw httpError(
+      400,
+      'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets, please complete a second booking and payment.'
+    );
   }
   const client = await pool.connect();
   let booking;

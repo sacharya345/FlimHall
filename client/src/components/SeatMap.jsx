@@ -134,14 +134,14 @@ export default function SeatMap({
 
         <div className="wheelchair-zone-controls">
           <label className="wheelchair-count-label">
-            <span>Open Wheelchair Space Passes (Max 10 · 20% OFF)</span>
+            <span>Open Wheelchair Space Passes (Max 6 per payment · 20% OFF)</span>
             <select
               value={wheelchairSpaces}
               onChange={(e) => onChangeWheelchairSpaces?.(Number(e.target.value))}
               aria-label="Number of wheelchair open space passes"
             >
               <option value={0}>0 passes (Not selected)</option>
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => (
+              {[1, 2, 3, 4, 5, 6].map((count) => (
                 <option key={count} value={count}>
                   {count} {count === 1 ? 'Wheelchair Open Space' : 'Wheelchair Open Spaces'} (No seat number · 20% OFF)
                 </option>
