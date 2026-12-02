@@ -36,7 +36,7 @@ UPDATE movies
 SET is_featured = true,
     backdrop_url = poster_url,
     trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/uYPbbksJxIg')
-WHERE lower(title) = 'ogigit apenheimer';
+WHERE lower(title) = 'oppenheimer';
 
 UPDATE movies
 SET is_featured = true,
