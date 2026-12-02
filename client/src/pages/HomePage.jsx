@@ -225,6 +225,18 @@ export default function HomePage() {
   const [holdSeconds, setHoldSeconds] = useState(15 * 60);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [redirectingToStripe, setRedirectingToStripe] = useState(false);
+  const [stripeStatus, setStripeStatus] = useState({
+    stripeConfigured: false,
+    mode: 'local_sandbox',
+    maskedKey: null,
+    logFilePath: 'server/logs/stripe-payments.log'
+  });
+  const [stripeKeyInput, setStripeKeyInput] = useState('');
+  const [savingStripeKey, setSavingStripeKey] = useState(false);
+  const [stripeRedirectReceipt, setStripeRedirectReceipt] = useState(null);
+  const [stripeLogs, setStripeLogs] = useState([]);
+  const [stripeLogFilePath, setStripeLogFilePath] = useState('server/logs/stripe-payments.log');
   const [stripeSession, setStripeSession] = useState(null);
   const [stripeDeclineError, setStripeDeclineError] = useState('');
   const [stripeWebhookLog, setStripeWebhookLog] = useState('');
@@ -427,6 +439,70 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [loadMovies]);
 
+  const loadStripeStatusAndLogs = useCallback(async () => {
+    try {
+      const [statusRes, logsRes] = await Promise.all([
+        apiRequest('/stripe/status'),
+        apiRequest('/stripe/logs')
+      ]);
+      if (statusRes) setStripeStatus(statusRes);
+      if (logsRes?.logs) setStripeLogs(logsRes.logs);
+      if (logsRes?.logFilePath) setStripeLogFilePath(logsRes.logFilePath);
+    } catch {
+      // Backend offline or fallback active
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      loadStripeStatusAndLogs();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadStripeStatusAndLogs]);
+
+  // Handle redirect back from real Stripe Hosted Checkout (checkout.stripe.com)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const isSuccess = params.get('stripe_success') === '1';
+    const isCancelled = params.get('stripe_cancelled') === '1';
+    const sessionId = params.get('session_id') || '';
+    const bookingRef = params.get('booking_ref') || '';
+
+    if (!isSuccess && !isCancelled) return;
+
+    window.history.replaceState({}, '', window.location.pathname);
+
+    if (isSuccess && sessionId) {
+      apiRequest('/stripe/verify-session', {
+        method: 'POST',
+        body: { sessionId, bookingRef }
+      })
+        .then((verified) => {
+          setStripeRedirectReceipt(verified);
+          setNotice(
+            `✓ Real Stripe Payment Succeeded (${verified.stripeSessionId} · ${verified.transactionId})! Logged in dashboard.stripe.com (Payments & Developers → Logs) and server/logs/stripe-payments.log.`
+          );
+          setError('');
+          loadStripeStatusAndLogs();
+        })
+        .catch((err) => {
+          setError(err.message || 'Could not verify Stripe Checkout session.');
+        });
+    } else if (isCancelled) {
+      apiRequest('/stripe/cancel-session', {
+        method: 'POST',
+        body: { bookingRef }
+      })
+        .catch(() => {})
+        .finally(() => {
+          setNotice(
+            `Stripe Hosted Checkout cancelled (${bookingRef || 'unpaid hold'}). Held seats were released and your card was not charged.`
+          );
+          loadStripeStatusAndLogs();
+        });
+    }
+  }, [loadStripeStatusAndLogs]);
+
   useEffect(() => {
     if (!staffToken) return undefined;
     const timer = window.setTimeout(() => {
@@ -594,6 +670,7 @@ export default function HomePage() {
           : 'Counter reservation confirmed! Please collect and pay at least 2 hours before showtime.'
       );
       setError('');
+      loadStripeStatusAndLogs();
     } catch (requestError) {
       if (usingFallbackCatalog || !requestError.status) {
         const fallbackRef = `FH-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
@@ -672,8 +749,8 @@ export default function HomePage() {
       return;
     }
 
-    // For online payments, open the Official Stripe Hosted Checkout Session (pending_payment state)
-    startStripeCheckout();
+    // For online payments, redirect directly to real Stripe Hosted Checkout (checkout.stripe.com)
+    await launchRealStripeHostedCheckout({ fallbackToLocalModal: true });
   }
 
   function startStripeCheckout() {
@@ -707,9 +784,85 @@ export default function HomePage() {
     setShowPaymentModal(true);
   }
 
+  async function handleSaveStripeTestKey(event) {
+    event.preventDefault();
+    if (!stripeKeyInput.trim()) return;
+    setSavingStripeKey(true);
+    setError('');
+    try {
+      const configured = await apiRequest('/stripe/configure-test-key', {
+        method: 'POST',
+        body: { secretKey: stripeKeyInput.trim() }
+      });
+      setStripeStatus(configured);
+      setStripeKeyInput('');
+      setNotice(configured.message || 'Connected to real Stripe Test Mode!');
+      loadStripeStatusAndLogs();
+    } catch (err) {
+      setError(err.message || 'Failed to validate Stripe Test Secret Key.');
+    } finally {
+      setSavingStripeKey(false);
+    }
+  }
+
+  async function launchRealStripeHostedCheckout({ fallbackToLocalModal = false } = {}) {
+    if (!customer.name.trim() || !customer.email.trim() || !totalSelectedTickets) {
+      setError('Please enter your name and email before opening Stripe Checkout.');
+      return;
+    }
+    setRedirectingToStripe(true);
+    setStripeDeclineError('');
+    setError('');
+    const seatsForApi =
+      selectedSeats.length > 0
+        ? selectedSeats
+        : Array.from({ length: Math.max(1, wheelchairSpaces) }, (_, idx) => `W${idx + 1}`);
+    try {
+      const created = await apiRequest('/checkout-sessions', {
+        method: 'POST',
+        body: {
+          name: customer.name,
+          email: customer.email,
+          screeningId: selectedScreening.id,
+          seats: seatsForApi,
+          displaySeats: combinedBookingItems.join(' + '),
+          totalPrice: Number(computedTotalPriceEur),
+          movie: selectedMovie,
+          screening: selectedScreening,
+          clientOrigin: window.location.origin
+        }
+      });
+      if (created?.url) {
+        window.location.assign(created.url);
+        return;
+      }
+      setRedirectingToStripe(false);
+    } catch (err) {
+      setRedirectingToStripe(false);
+      if (fallbackToLocalModal && (!err.status || err.status === 503)) {
+        startStripeCheckout();
+        return;
+      }
+      setError(err.message || 'Could not start real Stripe Hosted Checkout session.');
+    }
+  }
+
   function cancelStripeCheckout() {
     const cancelledBookingId = stripeSession?.pendingBookingId || 'bk_pending';
     const cancelledSessionId = stripeSession?.sessionId || 'cs_test_cancelled';
+    apiRequest('/stripe/log-attempt', {
+      method: 'POST',
+      body: {
+        event: 'STRIPE_SANDBOX_CANCELLED',
+        details: {
+          bookingId: cancelledBookingId,
+          stripeSessionId: cancelledSessionId,
+          customerEmail: customer.email,
+          amountEur: Number(computedTotalPriceEur),
+          paymentStatus: 'cancelled'
+        }
+      }
+    }).catch(() => {});
     setShowPaymentModal(false);
     setPaymentProcessing(false);
     setStripeDeclineError('');
@@ -717,6 +870,7 @@ export default function HomePage() {
     setNotice(
       `Stripe Checkout cancelled (/cancel?booking_id=${cancelledBookingId} · ${cancelledSessionId}). Booking remains unpaid (status: pending_payment → cancelled) and your card was not charged.`
     );
+    loadStripeStatusAndLogs();
   }
 
   function selectOfficialStripeTestCard(presetType) {
@@ -748,6 +902,22 @@ export default function HomePage() {
         setStripeWebhookLog(
           `payment_intent.payment_failed → Card 4000••••••••0002 declined (generic_decline). Booking ${stripeSession?.pendingBookingId || ''} stays pending_payment.`
         );
+        apiRequest('/stripe/log-attempt', {
+          method: 'POST',
+          body: {
+            event: 'STRIPE_PAYMENT_DECLINED',
+            details: {
+              cardUsed: '4000 •••• •••• 0002',
+              declineCode: 'card_declined',
+              stripeSessionId: stripeSession?.sessionId,
+              customerEmail: customer.email,
+              amountEur: Number(computedTotalPriceEur),
+              paymentStatus: 'pending_payment'
+            }
+          }
+        })
+          .then(() => loadStripeStatusAndLogs())
+          .catch(() => {});
         return;
       }
 
@@ -760,6 +930,22 @@ export default function HomePage() {
         setStripeWebhookLog(
           `payment_intent.payment_failed → Card 4000••••••••9995 declined (insufficient_funds). Booking ${stripeSession?.pendingBookingId || ''} stays pending_payment.`
         );
+        apiRequest('/stripe/log-attempt', {
+          method: 'POST',
+          body: {
+            event: 'STRIPE_PAYMENT_DECLINED',
+            details: {
+              cardUsed: '4000 •••• •••• 9995',
+              declineCode: 'insufficient_funds',
+              stripeSessionId: stripeSession?.sessionId,
+              customerEmail: customer.email,
+              amountEur: Number(computedTotalPriceEur),
+              paymentStatus: 'pending_payment'
+            }
+          }
+        })
+          .then(() => loadStripeStatusAndLogs())
+          .catch(() => {});
         return;
       }
 
@@ -786,6 +972,7 @@ export default function HomePage() {
       );
       setRetrievedBooking(result);
       setError('');
+      loadStripeStatusAndLogs();
     } catch (requestError) {
       const stored = JSON.parse(localStorage.getItem('flimhall-demo-bookings') || '[]');
       const localMatch = stored.find(
@@ -1473,6 +1660,43 @@ export default function HomePage() {
         )}
       </div>
 
+      {stripeRedirectReceipt && (
+        <section className="details-section" style={{ marginTop: '18px' }}>
+          <div className="booking-receipt">
+            <span className="receipt-check">✓</span>
+            <div style={{ flex: 1 }}>
+              <span className="section-kicker">
+                ✓ REAL STRIPE HOSTED CHECKOUT VERIFIED (LOGGED IN DASHBOARD.STRIPE.COM &amp; SERVER LOGS)
+              </span>
+              <h3>Payment Succeeded! Your FlimHall tickets are confirmed &amp; paid.</h3>
+              <p>
+                Booking Reference: <strong>{stripeRedirectReceipt.booking.booking_ref}</strong> · Stripe Session ID:{' '}
+                <strong>{stripeRedirectReceipt.stripeSessionId}</strong> · PaymentIntent:{' '}
+                <strong>{stripeRedirectReceipt.transactionId}</strong>
+              </p>
+              <p>
+                {stripeRedirectReceipt.booking.movie_title} · {stripeRedirectReceipt.booking.auditorium} · Seats:{' '}
+                <strong>{(stripeRedirectReceipt.booking.seats || []).join(', ')}</strong> · Total Paid:{' '}
+                <strong>€{Number(stripeRedirectReceipt.booking.total_price).toFixed(2)}</strong>
+              </p>
+              <p className="email-sent">
+                ✓ Proof saved in <strong>Stripe Dashboard → Payments</strong>,{' '}
+                <strong>Developers → Logs</strong> (<code>POST /v1/checkout/sessions</code>), PostgreSQL{' '}
+                <code>bookings</code> table, and <code>server/logs/stripe-payments.log</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => setStripeRedirectReceipt(null)}
+              aria-label="Close Stripe receipt"
+            >
+              ×
+            </button>
+          </div>
+        </section>
+      )}
+
       {view === 'movies' && (
         <>
           <section className="hero" id="home">
@@ -1746,10 +1970,12 @@ export default function HomePage() {
                       <button
                         type="submit"
                         className="button button-primary"
-                        disabled={!totalSelectedTickets}
+                        disabled={!totalSelectedTickets || redirectingToStripe}
                       >
                         {paymentMode === 'online'
-                          ? `Proceed to Stripe Hosted Checkout (€${computedTotalPriceEur}) ↗`
+                          ? redirectingToStripe
+                            ? 'Redirecting to Stripe Checkout…'
+                            : `Proceed to Stripe Hosted Checkout (€${computedTotalPriceEur}) ↗`
                           : 'Reserve seats (Pay at counter)'}
                       </button>
                     </div>
@@ -1786,6 +2012,64 @@ export default function HomePage() {
                             <span className="state-step">4. paid</span>
                           </div>
                           <small>{stripeWebhookLog}</small>
+                        </div>
+
+                        <div className="stripe-live-connect-banner">
+                          {stripeStatus.stripeConfigured ? (
+                            <div className="stripe-live-connected-row">
+                              <div>
+                                <span className="stripe-connected-pill">
+                                  ✓ CONNECTED TO REAL STRIPE DASHBOARD ({stripeStatus.maskedKey})
+                                </span>
+                                <p>
+                                  Click the purple button on the right to open the real{' '}
+                                  <strong>checkout.stripe.com</strong> page! Every test payment and{' '}
+                                  <code>POST /v1/checkout/sessions</code> request is recorded in your{' '}
+                                  <strong>Stripe Dashboard (Payments &amp; Developers → Logs)</strong> and{' '}
+                                  <code>server/logs/stripe-payments.log</code>.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                className="button button-primary stripe-pay-btn"
+                                disabled={redirectingToStripe}
+                                onClick={launchRealStripeHostedCheckout}
+                              >
+                                {redirectingToStripe
+                                  ? 'Creating Session on api.stripe.com…'
+                                  : `Open Real Stripe Checkout (€${computedTotalPriceEur}) ↗`}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="stripe-key-setup-box">
+                              <div>
+                                <strong>
+                                  Connect Your Real Stripe Test Account (For dashboard.stripe.com Payments &amp; Developer Logs)
+                                </strong>
+                                <p>
+                                  Go to <strong>dashboard.stripe.com/test/apikeys</strong> (make sure{' '}
+                                  <strong>Test mode</strong> is ON), copy your <strong>Secret key</strong> (starts with{' '}
+                                  <code>sk_test_...</code>), and paste it here once:
+                                </p>
+                              </div>
+                              <div className="stripe-key-input-row">
+                                <input
+                                  type="password"
+                                  placeholder="Paste sk_test_51..."
+                                  value={stripeKeyInput}
+                                  onChange={(e) => setStripeKeyInput(e.target.value)}
+                                />
+                                <button
+                                  type="button"
+                                  className="button button-primary stripe-pay-btn"
+                                  disabled={savingStripeKey || !stripeKeyInput.trim()}
+                                  onClick={handleSaveStripeTestKey}
+                                >
+                                  {savingStripeKey ? 'Verifying with Stripe…' : 'Connect Stripe Test Key'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
 
                         <div className="stripe-test-cards-bar">
@@ -2304,6 +2588,51 @@ export default function HomePage() {
               </div>
 
               <div className="admin-grid">
+                <section className="admin-card bookings-card">
+                  <div className="staff-heading" style={{ marginBottom: '10px' }}>
+                    <div>
+                      <span className="section-kicker">
+                        STRIPE PAYMENT &amp; API LOGS ({stripeStatus.stripeConfigured ? `CONNECTED: ${stripeStatus.maskedKey}` : 'LOCAL SANDBOX'})
+                      </span>
+                      <h2>Server Stripe Log File ({stripeLogFilePath})</h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={loadStripeStatusAndLogs}
+                    >
+                      Refresh Logs
+                    </button>
+                  </div>
+                  {stripeLogs.length ? (
+                    <div className="admin-list">
+                      {stripeLogs.slice(0, 12).map((entry, idx) => (
+                        <div className="admin-list-row" key={`${entry.timestamp}-${idx}`}>
+                          <span>
+                            <strong>
+                              [{entry.event}] {entry.bookingRef ? `Ref ${entry.bookingRef} · ` : ''}
+                              {entry.amountEur !== undefined ? `€${Number(entry.amountEur).toFixed(2)} · ` : ''}
+                              {entry.paymentStatus || ''}
+                            </strong>
+                            <small>
+                              {entry.timestamp}
+                              {entry.stripeSessionId ? ` · Session: ${entry.stripeSessionId}` : ''}
+                              {entry.paymentIntentId ? ` · PI: ${entry.paymentIntentId}` : ''}
+                              {entry.httpCall ? ` · ${entry.httpCall}` : ''}
+                              {entry.declineCode ? ` · Reason: ${entry.declineCode}` : ''}
+                            </small>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="empty-state">
+                      No Stripe payment logs recorded yet. Complete a test payment to populate{' '}
+                      <code>server/logs/stripe-payments.log</code>.
+                    </p>
+                  )}
+                </section>
+
                 <section className="admin-card">
                   <span className="section-kicker">ENTRANCE TICKET CHECKER</span>
                   <h2>Verify customer pass at rear entrance</h2>
