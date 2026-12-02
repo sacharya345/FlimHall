@@ -51,8 +51,6 @@ erDiagram
         timestamptz starts_at
         numeric base_price
         text status
-        text payment_status
-        text transaction_id
         timestamptz created_at
     }
 
@@ -64,6 +62,8 @@ erDiagram
         bigint screening_id FK
         numeric total_price
         text status
+        text payment_status
+        text transaction_id
         timestamptz created_at
     }
 

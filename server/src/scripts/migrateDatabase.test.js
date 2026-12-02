@@ -54,7 +54,7 @@ test('applies each migration once and reruns the demo seed boundary each setup',
   assert.equal(seedRuns.length, 1);
   const seedIndex = events.findIndex((event) => event.statement === 'RUN DEMO SEED');
   const migration005Index = events.findIndex(
-    (event) => event.statement.includes('ALTER TABLE movies ADD COLUMN IF NOT EXISTS backdrop_url')
+    (event) => event.statement.includes('is_featured BOOLEAN NOT NULL DEFAULT false')
   );
   assert.ok(seedIndex > -1);
   assert.ok(migration005Index > seedIndex);
