@@ -4,20 +4,22 @@ import {
   sendBookingConfirmation,
   sendBookingNotification
 } from '../services/emailService.js';
+import { appendStripeLog } from '../utils/stripeLogger.js';
 import { httpError } from '../utils/httpError.js';
 let bookingSchemaEnsured = false;
-async function ensureBookingSchema() {
+export async function ensureBookingSchema() {
   if (bookingSchemaEnsured) return;
   await pool.query(`
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'paid';
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS transaction_id TEXT;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS stripe_session_id TEXT;
   `);
   bookingSchemaEnsured = true;
 }
-function createBookingReference() {
+export function createBookingReference() {
   return `FH-${randomBytes(5).toString('hex').toUpperCase()}`;
 }
-async function resolveOrCreateScreening(client, { screeningId, movieInput, screeningInput }) {
+export async function resolveOrCreateScreening(client, { screeningId, movieInput, screeningInput }) {
   if (Number.isSafeInteger(screeningId) && screeningId >= 1) {
     const { rows } = await client.query(
       `SELECT s.id, s.starts_at, s.base_price, s.status, m.title AS movie_title,
@@ -161,7 +163,7 @@ export async function createBooking(req, res) {
     }
     const maxRowIndex = Math.max(Number(screening.seat_rows) || 10, 21);
     const maxColIndex = Math.max(Number(screening.seat_columns) || 10, 12);
-    const validSeats = new Set(['W1', 'W2', 'W3', 'W4']);
+    const validSeats = new Set(['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9', 'W10']);
     for (let row = 0; row < maxRowIndex; row += 1) {
       for (let col = 1; col <= maxColIndex; col += 1) {
         validSeats.add(`${String.fromCharCode(65 + row)}${col}`);
@@ -208,6 +210,16 @@ export async function createBooking(req, res) {
       seats,
       total_price: Number(booking.total_price)
     };
+    appendStripeLog('BOOKING_RECORDED', {
+      source: paymentStatus === 'PAY_AT_COUNTER' ? 'counter_reservation' : 'sandbox_checkout',
+      bookingRef: booking.booking_ref,
+      customerEmail,
+      movieTitle: screening.movie_title,
+      seats,
+      amountEur: Number(booking.total_price),
+      paymentStatus,
+      transactionId
+    });
     let emailStatus = 'sent';
     try {
       await sendBookingConfirmation(responseBooking);
