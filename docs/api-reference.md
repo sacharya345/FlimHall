@@ -10,7 +10,7 @@ Base URL (production): `https://flimhall-api.onrender.com/api`
 ### `GET /api/health`
 Returns service availability, process uptime, and server ISO timestamp.
 
-**Response (`200 OK`):**
+Response (`200 OK`):
 ```json
 {
   "status": "ok",
@@ -51,7 +51,7 @@ Returns screening metadata and the complete seat map (`label`, `available`) for 
 ### `POST /api/bookings`
 Reserves 1–12 seats for a scheduled screening inside a PostgreSQL transaction using `SELECT ... FOR UPDATE` row locking to prevent double bookings.
 
-**Request Body:**
+Request Body:
 ```json
 {
   "name": "Jane Doe",
@@ -61,7 +61,7 @@ Reserves 1–12 seats for a scheduled screening inside a PostgreSQL transaction 
 }
 ```
 
-**Responses:**
+Responses:
 - `201 Created`: Returns confirmed booking object with unique `FH-...` reference and `emailStatus`.
 - `400 Bad Request`: Invalid customer details or seat labels.
 - `409 Conflict`: Screening unavailable or one or more selected seats are already booked.

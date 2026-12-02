@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS movies (
  id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', genre TEXT NOT NULL,
  duration_min INTEGER NOT NULL CHECK (duration_min > 0), age_rating TEXT NOT NULL DEFAULT 'Not rated', poster_url TEXT,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
- release_year INTEGER CHECK (release_year BETWEEN 1888 AND 2100)
+ release_year INTEGER CHECK (release_year BETWEEN 1988 AND 2100)
 );
 ALTER TABLE movies ADD COLUMN IF NOT EXISTS release_year INTEGER CHECK (release_year BETWEEN 1888 AND 2100);
 CREATE UNIQUE INDEX IF NOT EXISTS movies_title_lower_idx ON movies (lower(title));
