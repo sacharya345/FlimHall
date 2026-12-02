@@ -673,6 +673,28 @@ a { color: inherit; }
   border-color: #38bdf8;
   background: rgba(56, 189, 248, .25);
 }
+.seat.staff-only {
+  border-color: #8b5cf6;
+  background: repeating-linear-gradient(
+    -45deg,
+    #241a35,
+    #241a35 4px,
+    #1b1429 4px,
+    #1b1429 8px
+  );
+  color: #c4b5fd;
+  cursor: not-allowed;
+}
+.seat.staff-only .seat-label-sub {
+  color: #a78bfa;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  opacity: 1;
+}
+.staff-only-dot {
+  border-color: #8b5cf6;
+  background: rgba(139, 92, 246, .35);
+}
 .wheelchair-open-zone {
   display: flex;
   flex-wrap: wrap;

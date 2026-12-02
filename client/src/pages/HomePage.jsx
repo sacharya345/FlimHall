@@ -86,7 +86,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Oulu — Auditorium 1 (100 seats)',
       city: 'oulu',
-      available_seats: 100
+      available_seats: 99
     },
     {
       id: movieId * 100 + 2,
@@ -95,7 +95,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Oulu — Auditorium 2 (200 seats)',
       city: 'oulu',
-      available_seats: 200
+      available_seats: 199
     },
     {
       id: movieId * 100 + 3,
@@ -104,7 +104,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Tampere — Auditorium 1 (100 seats)',
       city: 'tampere',
-      available_seats: 100
+      available_seats: 99
     },
     {
       id: movieId * 100 + 4,
@@ -113,7 +113,7 @@ function buildFallbackScreenings(movieId) {
       base_price: 14.0,
       auditorium: 'Tampere — Auditorium 2 (200 seats)',
       city: 'tampere',
-      available_seats: 200
+      available_seats: 199
     }
   ];
 }
@@ -135,9 +135,11 @@ function buildFallbackSeats(screening) {
   for (let r = 0; r < rows; r += 1) {
     for (let c = 1; c <= cols; c += 1) {
       const label = `${String.fromCharCode(65 + r)}${c}`;
+      const isStaffOnly = label === 'A1';
       seats.push({
         label,
-        available: true
+        available: !isStaffOnly,
+        staffOnly: isStaffOnly
       });
     }
   }
@@ -307,6 +309,10 @@ export default function HomePage() {
   const totalSelectedTickets = selectedSeats.length + wheelchairSpaces;
 
   function updateSelectedSeats(nextSeats) {
+    if (nextSeats.includes('A1')) {
+      setError('Seat 1 (A1) is reserved exclusively for theater staff and cannot be booked.');
+      return;
+    }
     if (nextSeats.length + wheelchairSpaces > MAX_TICKETS_PER_PAYMENT) {
       setError(
         'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets (e.g. 7 tickets), please complete your first payment for up to 6 tickets, then make a second payment for the remaining tickets.'

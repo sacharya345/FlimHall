@@ -29,7 +29,7 @@ export default function SeatMap({
   const hasAnySelection = selectedSeats.length > 0 || wheelchairSpaces > 0;
 
   function toggleSeat(seat) {
-    if (!seat.available) return;
+    if (!seat.available || seat.isStaffOnly) return;
     const isSelected = selectedSeats.includes(seat.label);
     const next = isSelected
       ? selectedSeats.filter((item) => item !== seat.label)
@@ -82,7 +82,7 @@ export default function SeatMap({
           <span className="section-kicker">YOUR SEATS</span>
           <h3>{auditoriumName}</h3>
           <small className="seat-rule-sub">
-            Snake numbering from screen (10 seats/row) · No Row 13 or Seat #13 · Open wheelchair area in front of Row 1
+            Snake numbering from screen (10 seats/row) · Seat #1 (A1) reserved for Staff Only · No Row 13 or Seat #13 · Open wheelchair area in front of Row 1
           </small>
         </div>
 
@@ -245,14 +245,23 @@ export default function SeatMap({
                   <button
                     type="button"
                     key={seat.label}
-                    disabled={!seat.available}
+                    disabled={!seat.available || seat.isStaffOnly}
                     aria-pressed={isSelected}
-                    aria-label={`Row ${seat.displayRow}, Seat ${seat.snakeNumber} (${seat.label})${
-                      seat.available ? '' : ', unavailable'
-                    }`}
-                    title={`Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label})`}
+                    aria-label={
+                      seat.isStaffOnly
+                        ? `Row ${seat.displayRow}, Seat ${seat.snakeNumber} (${seat.label}), Staff Only — not available to reserve`
+                        : `Row ${seat.displayRow}, Seat ${seat.snakeNumber} (${seat.label})${
+                            seat.available ? '' : ', unavailable'
+                          }`
+                    }
+                    title={
+                      seat.isStaffOnly
+                        ? `Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label}) — Staff Only (Cannot be reserved)`
+                        : `Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label})`
+                    }
                     className={[
                       'seat',
+                      seat.isStaffOnly ? 'staff-only' : '',
                       seat.available ? '' : 'unavailable',
                       isSelected ? 'selected' : '',
                       isGap ? 'gap-seat' : ''
@@ -262,7 +271,7 @@ export default function SeatMap({
                     onClick={() => toggleSeat(seat)}
                   >
                     <span className="seat-num">{seat.snakeNumber}</span>
-                    <small className="seat-label-sub">{seat.label}</small>
+                    <small className="seat-label-sub">{seat.isStaffOnly ? 'STAFF' : seat.label}</small>
                   </button>
                 );
               })}
@@ -286,6 +295,9 @@ export default function SeatMap({
         </span>
         <span>
           <i className="legend-dot wheelchair-dot" /> ♿ Open Wheelchair Space (In front of Row 1)
+        </span>
+        <span>
+          <i className="legend-dot staff-only-dot" /> Staff Only (Seat 1 / A1)
         </span>
         <span>
           <i className="legend-dot taken-dot" /> Taken

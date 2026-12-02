@@ -1,9 +1,12 @@
 // FlimHall Auditorium Seat & Showtime Rules:
 // - 10 seats per row, snake numbering from the front screen
 // - Skip Row 13 and Seat #13
+// - Seat #1 (A1) is reserved exclusively for theater staff (never bookable)
 // - Open wheelchair accessible space is located in front of Row 1 (Row 1 is a normal numbered row)
 // - Detect 1-seat gaps ("orphan seats") between selected/booked seats
 // - Auditorium doors open 15 minutes before ads; 12 minutes of ads before film starts
+
+export const STAFF_ONLY_SEAT_LABEL = 'A1';
 
 export function skipNumber13(n) {
   return n >= 13 ? n + 1 : n;
@@ -40,13 +43,18 @@ export function buildAuditoriumRows(seats = []) {
       snakeMap.set(s.label, snakeNum);
     });
 
-    const enrichedSeats = rowSeats.map((s) => ({
-      ...s,
-      displayRow,
-      snakeNumber: snakeMap.get(s.label),
-      isWheelchair: false,
-      direction: isReverseRow ? 'R ← L' : 'L → R'
-    }));
+    const enrichedSeats = rowSeats.map((s) => {
+      const isStaffOnly = Boolean(s.staffOnly) || s.label === STAFF_ONLY_SEAT_LABEL;
+      return {
+        ...s,
+        available: isStaffOnly ? false : s.available,
+        isStaffOnly,
+        displayRow,
+        snakeNumber: snakeMap.get(s.label),
+        isWheelchair: false,
+        direction: isReverseRow ? 'R ← L' : 'L → R'
+      };
+    });
 
     return {
       rowIndex,

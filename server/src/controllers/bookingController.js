@@ -142,6 +142,9 @@ export async function createBooking(req, res) {
       'Maximum 6 tickets are allowed per payment. To buy more than 6 tickets, please complete a second booking and payment.'
     );
   }
+  if (seats.includes('A1')) {
+    throw httpError(400, 'Seat 1 (A1) is reserved exclusively for theater staff and cannot be booked.');
+  }
   const client = await pool.connect();
   let booking;
   let transactionStarted = false;

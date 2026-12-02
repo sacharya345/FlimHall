@@ -54,10 +54,13 @@ export async function listScreenings(req, res) {
   const { rows } = await pool.query(
     `SELECT s.id, s.starts_at, s.base_price, s.status, a.name AS auditorium,
             m.duration_min,
-            a.seat_rows * a.seat_columns -
-              (SELECT count(*) FROM booking_seats bs
-               JOIN bookings b ON b.id = bs.booking_id
-               WHERE bs.screening_id = s.id AND b.status = 'confirmed') AS available_seats
+            GREATEST(
+              0,
+              a.seat_rows * a.seat_columns - 1 -
+                (SELECT count(*) FROM booking_seats bs
+                 JOIN bookings b ON b.id = bs.booking_id
+                 WHERE bs.screening_id = s.id AND b.status = 'confirmed')
+            ) AS available_seats
      FROM screenings s
      JOIN auditoriums a ON a.id = s.auditorium_id
      JOIN movies m ON m.id = s.movie_id
@@ -95,7 +98,12 @@ export async function getSeats(req, res) {
   for (let row = 0; row < screening.seat_rows; row += 1) {
     for (let col = 1; col <= screening.seat_columns; col += 1) {
       const label = `${String.fromCharCode(65 + row)}${col}`;
-      seats.push({ label, available: !booked.has(label) });
+      const isStaffOnly = label === 'A1';
+      seats.push({
+        label,
+        available: !isStaffOnly && !booked.has(label),
+        staffOnly: isStaffOnly
+      });
     }
   }
   res.json({
