@@ -1,7 +1,94 @@
 import pool from '../db.js';
 import { httpError, parseId } from '../utils/httpError.js';
 
+let featuredColumnsEnsured = false;
+
+async function ensureFeaturedMovieColumns() {
+  if (featuredColumnsEnsured) return;
+  try {
+    await pool.query(`
+      ALTER TABLE movies ADD COLUMN IF NOT EXISTS backdrop_url TEXT;
+      ALTER TABLE movies ADD COLUMN IF NOT EXISTS trailer_url TEXT;
+      ALTER TABLE movies ADD COLUMN IF NOT EXISTS is_featured BOOLEAN NOT NULL DEFAULT false;
+
+      UPDATE movies
+      SET is_featured = true,
+          backdrop_url = poster_url,
+          trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/d9MyW72ELq0')
+      WHERE lower(title) = 'avatar: the way of water';
+
+      UPDATE movies
+      SET is_featured = true,
+          backdrop_url = poster_url,
+          trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/Way9Dexny3w')
+      WHERE lower(title) = 'dune: part two';
+
+      UPDATE movies
+      SET is_featured = true,
+          backdrop_url = poster_url,
+          trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/zSWdZVtXT7E')
+      WHERE lower(title) = 'interstellar';
+
+      UPDATE movies
+      SET is_featured = true,
+          backdrop_url = poster_url,
+          trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/YoHD9XEInc0')
+      WHERE lower(title) = 'inception';
+
+      UPDATE movies
+      SET is_featured = true,
+          backdrop_url = poster_url,
+          trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/uYPbbksJxIg')
+      WHERE lower(title) = 'oppenheimer';
+
+      UPDATE movies
+      SET is_featured = true,
+          backdrop_url = poster_url,
+          trailer_url = COALESCE(NULLIF(trailer_url, ''), 'https://www.youtube.com/embed/gCcx85zbxz4')
+      WHERE lower(title) = 'blade runner 2049';
+    `);
+    featuredColumnsEnsured = true;
+  } catch {
+    // Allow read-only or restricted environments to proceed
+  }
+}
+
+export async function listFeaturedMovies(req, res) {
+  await ensureFeaturedMovieColumns();
+  const { rows } = await pool.query(
+    `SELECT m.id, m.title, m.description, m.genre, m.duration_min, m.age_rating,
+            m.release_year, m.poster_url, m.backdrop_url, m.trailer_url, m.is_featured,
+            m.created_at
+     FROM movies m
+     WHERE m.title <> 'FlimHall Feature' AND m.is_featured = true
+     ORDER BY CASE
+       WHEN lower(m.title) = 'avatar: the way of water' THEN 1
+       WHEN lower(m.title) = 'dune: part two' THEN 2
+       WHEN lower(m.title) = 'interstellar' THEN 3
+       WHEN lower(m.title) = 'inception' THEN 4
+       WHEN lower(m.title) = 'oppenheimer' THEN 5
+       WHEN lower(m.title) = 'blade runner 2049' THEN 6
+       ELSE 7
+     END, m.title
+     LIMIT 6`
+  );
+  if (rows.length > 0) {
+    return res.json(rows);
+  }
+  const { rows: fallbackRows } = await pool.query(
+    `SELECT m.id, m.title, m.description, m.genre, m.duration_min, m.age_rating,
+            m.release_year, m.poster_url, m.backdrop_url, m.trailer_url, m.is_featured,
+            m.created_at
+     FROM movies m
+     WHERE m.title <> 'FlimHall Feature'
+     ORDER BY m.id ASC
+     LIMIT 6`
+  );
+  return res.json(fallbackRows);
+}
+
 export async function listMovies(req, res) {
+  await ensureFeaturedMovieColumns();
   await pool.query(`
     DELETE FROM screenings WHERE movie_id IN (SELECT id FROM movies WHERE title = 'FlimHall Feature')
       AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.screening_id = screenings.id);
@@ -16,7 +103,7 @@ export async function listMovies(req, res) {
   const { rows } = await pool.query(
     `SELECT m.id, m.title, m.description, m.genre, m.duration_min, m.age_rating,
             m.release_year,
-            m.poster_url, m.created_at,
+            m.poster_url, m.backdrop_url, m.trailer_url, m.is_featured, m.created_at,
             EXISTS (
               SELECT 1 FROM screenings s
               WHERE s.movie_id = m.id AND s.status = 'scheduled' AND s.starts_at > now()
@@ -54,12 +141,15 @@ export async function listScreenings(req, res) {
   const { rows } = await pool.query(
     `SELECT s.id, s.starts_at, s.base_price, s.status, a.name AS auditorium,
             m.duration_min,
+            s.starts_at + make_interval(mins => m.duration_min + 12) AS ends_at,
             GREATEST(
               0,
               a.seat_rows * a.seat_columns - 1 -
                 (SELECT count(*) FROM booking_seats bs
                  JOIN bookings b ON b.id = bs.booking_id
-                 WHERE bs.screening_id = s.id AND b.status = 'confirmed')
+                 WHERE bs.screening_id = s.id
+                   AND b.status = 'confirmed'
+                   AND s.starts_at + make_interval(mins => m.duration_min + 12) > now())
             ) AS available_seats
      FROM screenings s
      JOIN auditoriums a ON a.id = s.auditorium_id
@@ -76,8 +166,12 @@ export async function getSeats(req, res) {
   const screeningId = parseId(req.params.id, 'Screening ID');
   const { rows } = await pool.query(
     `SELECT s.id, s.status, s.starts_at, s.base_price,
+            m.duration_min,
+            s.starts_at + make_interval(mins => m.duration_min + 12) AS ends_at,
             a.seat_rows, a.seat_columns, a.name AS auditorium
-     FROM screenings s JOIN auditoriums a ON a.id = s.auditorium_id
+     FROM screenings s
+     JOIN auditoriums a ON a.id = s.auditorium_id
+     JOIN movies m ON m.id = s.movie_id
      WHERE s.id = $1`,
     [screeningId]
   );
@@ -87,10 +181,16 @@ export async function getSeats(req, res) {
     throw httpError(409, 'This screening is no longer available.');
   }
 
+  // Only treat confirmed bookings for this specific active screening as reserved.
+  // Once a screening ends (ends_at <= now()), its seats are released for future screenings/movies.
   const { rows: bookedRows } = await pool.query(
     `SELECT bs.seat_label FROM booking_seats bs
      JOIN bookings b ON b.id = bs.booking_id
-     WHERE bs.screening_id = $1 AND b.status = 'confirmed'`,
+     JOIN screenings s ON s.id = bs.screening_id
+     JOIN movies m ON m.id = s.movie_id
+     WHERE bs.screening_id = $1
+       AND b.status = 'confirmed'
+       AND s.starts_at + make_interval(mins => m.duration_min + 12) > now()`,
     [screeningId]
   );
   const booked = new Set(bookedRows.map((row) => row.seat_label));
@@ -110,6 +210,8 @@ export async function getSeats(req, res) {
     screening: {
       id: screening.id,
       starts_at: screening.starts_at,
+      ends_at: screening.ends_at,
+      duration_min: screening.duration_min,
       base_price: screening.base_price,
       auditorium: screening.auditorium
     },

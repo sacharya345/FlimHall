@@ -251,13 +251,15 @@ export default function SeatMap({
                       seat.isStaffOnly
                         ? `Row ${seat.displayRow}, Seat ${seat.snakeNumber} (${seat.label}), Staff Only — not available to reserve`
                         : `Row ${seat.displayRow}, Seat ${seat.snakeNumber} (${seat.label})${
-                            seat.available ? '' : ', unavailable'
+                            seat.available ? ', available' : ', reserved'
                           }`
                     }
                     title={
                       seat.isStaffOnly
                         ? `Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label}) — Staff Only (Cannot be reserved)`
-                        : `Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label})`
+                        : seat.available
+                          ? `Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label}) — Available`
+                          : `Row ${seat.displayRow} · Seat #${seat.snakeNumber} (${seat.label}) — Already Reserved`
                     }
                     className={[
                       'seat',
@@ -270,8 +272,12 @@ export default function SeatMap({
                       .join(' ')}
                     onClick={() => toggleSeat(seat)}
                   >
-                    <span className="seat-num">{seat.snakeNumber}</span>
-                    <small className="seat-label-sub">{seat.isStaffOnly ? 'STAFF' : seat.label}</small>
+                    <span className="seat-num">
+                      {!seat.available && !seat.isStaffOnly ? `✕ ${seat.snakeNumber}` : seat.snakeNumber}
+                    </span>
+                    <small className="seat-label-sub">
+                      {seat.isStaffOnly ? 'STAFF' : !seat.available ? 'BOOKED' : seat.label}
+                    </small>
                   </button>
                 );
               })}
@@ -288,19 +294,19 @@ export default function SeatMap({
 
       <div className="seat-legend">
         <span>
-          <i className="legend-dot available-dot" /> Available
+          <i className="legend-dot available-dot" /> Available (Unreserved)
         </span>
         <span>
           <i className="legend-dot selected-dot" /> Selected
         </span>
         <span>
-          <i className="legend-dot wheelchair-dot" /> ♿ Open Wheelchair Space (In front of Row 1)
+          <i className="legend-dot taken-dot" /> Reserved / Booked (✕)
         </span>
         <span>
           <i className="legend-dot staff-only-dot" /> Staff Only (Seat 1 / A1)
         </span>
         <span>
-          <i className="legend-dot taken-dot" /> Taken
+          <i className="legend-dot wheelchair-dot" /> ♿ Open Wheelchair Space (In front of Row 1)
         </span>
       </div>
     </div>

@@ -13,10 +13,18 @@ export async function apiRequest(path, { method = 'GET', body, token, signal } =
 
   if (response.status === 204) return null;
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.message || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const err = new Error(result.message || `Request failed (${response.status}).`);
+    err.status = response.status;
+    throw err;
+  }
   return result;
 }
 
 export async function fetchHealth() {
   return apiRequest('/health');
+}
+
+export async function fetchFeaturedMovies() {
+  return apiRequest('/movies/featured');
 }
