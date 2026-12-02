@@ -1,4 +1,3 @@
-BEGIN;
 CREATE TABLE IF NOT EXISTS users (
  id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL, password_hash TEXT NOT NULL,
  role TEXT NOT NULL DEFAULT 'staff' CHECK (role IN ('staff','admin')), created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -37,4 +36,3 @@ CREATE TABLE IF NOT EXISTS booking_seats (
 );
 CREATE INDEX IF NOT EXISTS booking_seats_screening_idx ON booking_seats (screening_id,seat_label);
 CREATE INDEX IF NOT EXISTS booking_seats_booking_idx ON booking_seats (booking_id);
-COMMIT;

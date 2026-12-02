@@ -53,11 +53,17 @@ The website runs at `http://localhost:5173`, and the API runs at
 `http://localhost:3000`. The health check is
 `http://localhost:3000/api/health`.
 
-The database setup command applies the schema in
-[`database/migrations/001_init.sql`](./database/migrations/001_init.sql) and
-adds sample movies, auditoriums, and upcoming screenings from
-[`database/seeds/001_demo_data.sql`](./database/seeds/001_demo_data.sql).
-It is safe to run again; sample data is not duplicated.
+The database setup command applies numbered SQL files from
+[`database/migrations/`](./database/migrations/) in order and records each
+successful migration in the `schema_migrations` table. Each migration runs
+once, in its own transaction. The demo seed
+[`database/seeds/001_demo_data.sql`](./database/seeds/001_demo_data.sql) runs
+after migration `004` on every setup; it is safe to rerun and does not duplicate
+sample movies, auditoriums, or screenings. Migration `005` runs after that seed
+so it can initialize featured-movie data.
+
+To change the schema, add a new, consecutively numbered migration file rather
+than editing an already-applied migration. Run `npm run db:setup` to apply it.
 
 ## Policies and configuration
 

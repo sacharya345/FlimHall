@@ -14,6 +14,8 @@ erDiagram
     USERS {
         bigint id PK
         text email UK
+        text name
+        text location
         text password_hash
         text role
         timestamptz created_at
@@ -27,6 +29,9 @@ erDiagram
         integer duration_min
         text age_rating
         text poster_url
+        text backdrop_url
+        text trailer_url
+        boolean is_featured
         integer release_year
         timestamptz created_at
         timestamptz updated_at
@@ -46,6 +51,8 @@ erDiagram
         timestamptz starts_at
         numeric base_price
         text status
+        text payment_status
+        text transaction_id
         timestamptz created_at
     }
 
@@ -94,13 +101,20 @@ erDiagram
 - Auditorium seating capacity is defined using rows and columns.
 - Staff accounts are stored in the `users` table.
 - Customer information is stored directly in the `bookings` table.
-- The `release_year` column is added through migration `002_movie_release_year.sql`.
+- Migration `002_movie_release_year.sql` adds the movie release year.
+- Migration `003_user_accounts.sql` adds staff/customer profile fields and allows customer accounts.
+- Migration `004_booking_payment_details.sql` adds booking payment status and transaction details.
+- Migration `005_featured_movies.sql` adds featured-movie metadata.
 
 ## 5. Database Migration Files
 
-- `database/migrations/001_init.sql` — Creates the six main tables.
+- `database/migrations/001_init.sql` — Creates the six core tables and initial constraints/indexes.
 - `database/migrations/002_movie_release_year.sql` — Adds the movie release year.
-- `database/seeds/001_demo_data.sql` — Inserts demonstration data.
+- `database/migrations/003_user_accounts.sql` — Adds user profile fields and customer role support.
+- `database/migrations/004_booking_payment_details.sql` — Adds booking payment details.
+- `database/migrations/005_featured_movies.sql` — Adds featured-movie fields and initializes featured titles.
+- `database/seeds/001_demo_data.sql` — Idempotently inserts sample movies, auditoriums, and screenings.
+- Applied migration filenames and timestamps are stored in `schema_migrations`.
 
 ## 6. Conclusion
 
