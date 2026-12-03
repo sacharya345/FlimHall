@@ -122,10 +122,11 @@ export function autoResolveSeatGaps(rows, selectedLabels = []) {
   return selectedLabels;
 }
 
-export function getShowtimeSchedule(startsAtIso) {
+export function getShowtimeSchedule(startsAtIso, durationMin = 120) {
   const adsStart = new Date(startsAtIso);
   const doorsOpen = new Date(adsStart.getTime() - 15 * 60_000);
   const filmStart = new Date(adsStart.getTime() + 12 * 60_000);
+  const filmEnds = new Date(filmStart.getTime() + (Number(durationMin) || 120) * 60_000);
 
   const fmt = (d) =>
     new Intl.DateTimeFormat(undefined, {
@@ -136,7 +137,9 @@ export function getShowtimeSchedule(startsAtIso) {
   return {
     doorsOpenTime: fmt(doorsOpen),
     adsStartTime: fmt(adsStart),
-    filmStartTime: fmt(filmStart)
+    filmStartTime: fmt(filmStart),
+    endsAtTime: fmt(filmEnds),
+    endsAtIso: filmEnds.toISOString()
   };
 }
 

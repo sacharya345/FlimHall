@@ -175,7 +175,12 @@ export async function createBooking(req, res) {
     const { rows: occupiedRows } = await client.query(
       `SELECT bs.seat_label FROM booking_seats bs
        JOIN bookings b ON b.id = bs.booking_id
-       WHERE bs.screening_id = $1 AND b.status = 'confirmed' AND bs.seat_label = ANY($2)`,
+       JOIN screenings s ON s.id = bs.screening_id
+       JOIN movies m ON m.id = s.movie_id
+       WHERE bs.screening_id = $1
+         AND b.status = 'confirmed'
+         AND s.starts_at + make_interval(mins => m.duration_min + 12) > now()
+         AND bs.seat_label = ANY($2)`,
       [screening.id, seats]
     );
     if (occupiedRows.length) {
@@ -285,4 +290,73 @@ export async function retrieveBooking(req, res) {
   );
   if (!rows[0]) throw httpError(404, 'No booking matched that reference and email.');
   res.json(rows[0]);
+}
+
+export async function cancelCustomerBooking(req, res) {
+  await ensureBookingSchema();
+  const reference = String(req.params.reference || '').trim().toUpperCase();
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const email = String(body.email || req.query.email || '').trim().toLowerCase();
+  if (!reference || !email) {
+    throw httpError(400, 'Booking reference and email address are required to cancel a booking.');
+  }
+
+  const { rows } = await pool.query(
+    `SELECT b.id, b.booking_ref, b.customer_name, b.customer_email, b.total_price, b.status,
+            b.payment_status, b.transaction_id, b.created_at, b.screening_id,
+            m.title AS movie_title, s.starts_at, s.status AS screening_status,
+            a.name AS auditorium,
+            COALESCE(array_agg(bs.seat_label ORDER BY bs.seat_label)
+              FILTER (WHERE bs.seat_label IS NOT NULL), '{}') AS seats
+     FROM bookings b
+     JOIN screenings s ON s.id = b.screening_id
+     JOIN movies m ON m.id = s.movie_id
+     JOIN auditoriums a ON a.id = s.auditorium_id
+     LEFT JOIN booking_seats bs ON bs.booking_id = b.id
+     WHERE b.booking_ref = $1 AND lower(b.customer_email) = $2
+     GROUP BY b.id, m.title, s.starts_at, s.status, a.name`,
+    [reference, email]
+  );
+
+  const existing = rows[0];
+  if (!existing) {
+    throw httpError(404, 'No booking matched that reference and email.');
+  }
+  if (existing.status !== 'confirmed') {
+    throw httpError(409, 'This booking has already been cancelled.');
+  }
+  if (existing.screening_status !== 'scheduled' || new Date(existing.starts_at) <= new Date()) {
+    throw httpError(
+      409,
+      'This booking can no longer be cancelled because the movie screening has already started.'
+    );
+  }
+
+  const { rows: updatedRows } = await pool.query(
+    `UPDATE bookings b
+     SET status = 'cancelled'
+     FROM screenings s
+     WHERE b.id = $1
+       AND s.id = b.screening_id
+       AND b.status = 'confirmed'
+       AND s.status = 'scheduled'
+       AND s.starts_at > now()
+     RETURNING b.id, b.booking_ref, b.status`,
+    [existing.id]
+  );
+
+  if (!updatedRows[0]) {
+    throw httpError(
+      409,
+      'This booking can no longer be cancelled because the movie screening has already started.'
+    );
+  }
+
+  res.json({
+    message: `Booking ${existing.booking_ref} has been cancelled and your seats have been released.`,
+    booking: {
+      ...existing,
+      status: 'cancelled'
+    }
+  });
 }

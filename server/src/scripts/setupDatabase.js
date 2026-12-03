@@ -1,14 +1,14 @@
 import 'dotenv/config';
-import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import pool from '../db.js';
+import { applyMigrations, runSqlFile } from './migrateDatabase.js';
 import { hashPassword } from '../utils/passwords.js';
 
-async function runSql(relativePath) {
-  const file = new URL(relativePath, import.meta.url);
-  const sql = await readFile(fileURLToPath(file), 'utf8');
-  await pool.query(sql);
-}
+const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const migrationsDirectory = path.join(projectRoot, 'database', 'migrations');
+const demoSeedPath = path.join(projectRoot, 'database', 'seeds', '001_demo_data.sql');
+const seedBoundary = '004_booking_payment_details.sql';
 
 try {
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -22,11 +22,18 @@ try {
     }
   }
 
-  await runSql('../../../database/migrations/001_init.sql');
-  await runSql('../../../database/migrations/002_movie_release_year.sql');
-  await runSql('../../../database/migrations/003_user_accounts.sql');
-  await runSql('../../../database/migrations/004_booking_payment_details.sql');
-  await runSql('../../../database/seeds/001_demo_data.sql');
+  let seedRan = false;
+  await applyMigrations(pool, migrationsDirectory, {
+    afterMigration: async (client, filename) => {
+      if (filename === seedBoundary) {
+        await runSqlFile(client, demoSeedPath);
+        seedRan = true;
+      }
+    }
+  });
+  if (!seedRan) {
+    throw new Error(`The demo seed boundary migration was not found: ${seedBoundary}`);
+  }
 
   if (adminEmail) {
     const passwordHash = await hashPassword(adminPassword);

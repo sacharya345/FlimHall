@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import CorporateBookingSection from '../components/CorporateBookingSection';
+import FeaturedMovieCarousel from '../components/FeaturedMovieCarousel';
 import Footer from '../components/Footer';
 import SeatMap from '../components/SeatMap';
 import { GENRE_LIST, MOVIES_CATALOG } from '../data/moviesCatalog';
@@ -52,6 +53,20 @@ function formatDate(value) {
     hour: 'numeric',
     minute: '2-digit'
   }).format(new Date(value));
+}
+
+function formatTimeUntilStart(startsAtIso, nowMs) {
+  const diffMs = new Date(startsAtIso).getTime() - nowMs;
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return '';
+  const totalMinutes = Math.ceil(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0 || parts.length === 0) parts.push(`${minutes}m`);
+  return parts.join(' ');
 }
 
 function toLocalDateTime(value) {
@@ -126,11 +141,48 @@ function normalizeAuditoriumName(rawName = '', index = 0) {
   return FLIMHALL_AUDITORIUMS[index % FLIMHALL_AUDITORIUMS.length].name;
 }
 
-function buildFallbackSeats(screening) {
+function getScreeningEndMs(screening) {
+  if (screening?.ends_at) {
+    const parsed = new Date(screening.ends_at).getTime();
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const startMs = new Date(screening?.starts_at || 0).getTime();
+  const durationMin = Number(screening?.duration_min) || 120;
+  return Number.isFinite(startMs) ? startMs + (durationMin + 12) * 60_000 : 0;
+}
+
+function getActiveLocalReservedSeats(screening, referenceTimeMs) {
+  const reserved = new Set();
+  if (!screening || !referenceTimeMs) return reserved;
+  try {
+    const stored = JSON.parse(localStorage.getItem('flimhall-demo-bookings') || '[]');
+    stored.forEach((booking) => {
+      if (booking.status !== 'confirmed') return;
+      if (String(booking.screening_id) !== String(screening.id)) return;
+      const endsAtMs = getScreeningEndMs(booking);
+      if (endsAtMs > referenceTimeMs && Array.isArray(booking.seats)) {
+        booking.seats.forEach((seatLabel) => {
+          const normalized = String(seatLabel || '').trim().toUpperCase();
+          if (/^[A-Z]\d{1,2}$/.test(normalized)) {
+            reserved.add(normalized);
+          }
+        });
+      }
+    });
+  } catch {
+    // Ignore storage read errors
+  }
+  return reserved;
+}
+
+function buildFallbackSeats(screening, { includeLocalBookings = false, referenceTimeMs = 0 } = {}) {
   const audName = String(screening.auditorium || '');
   const is200 = audName.includes('200') || audName.includes('Auditorium 2') || audName.includes('Screen 2');
   const rows = is200 ? 20 : 10;
   const cols = 10;
+  const localReserved = includeLocalBookings
+    ? getActiveLocalReservedSeats(screening, referenceTimeMs)
+    : new Set();
   const seats = [];
   for (let r = 0; r < rows; r += 1) {
     for (let c = 1; c <= cols; c += 1) {
@@ -138,7 +190,7 @@ function buildFallbackSeats(screening) {
       const isStaffOnly = label === 'A1';
       seats.push({
         label,
-        available: !isStaffOnly,
+        available: !isStaffOnly && !localReserved.has(label),
         staffOnly: isStaffOnly
       });
     }
@@ -147,6 +199,8 @@ function buildFallbackSeats(screening) {
     screening: {
       id: screening.id,
       starts_at: screening.starts_at,
+      ends_at: screening.ends_at,
+      duration_min: screening.duration_min,
       base_price: screening.base_price,
       auditorium: screening.auditorium
     },
@@ -217,6 +271,7 @@ export default function HomePage() {
   const [screenings, setScreenings] = useState([]);
   const [selectedScreening, setSelectedScreening] = useState(null);
   const [seatData, setSeatData] = useState(null);
+  const [seatRefreshTick, setSeatRefreshTick] = useState(0);
   const [selectedSeats, setSelectedSeats] = useState([]);
   const [wheelchairSpaces, setWheelchairSpaces] = useState(0);
   const [childSeatCount, setChildSeatCount] = useState(0);
@@ -277,6 +332,8 @@ export default function HomePage() {
   const [bookingResult, setBookingResult] = useState(null);
   const [bookingLookup, setBookingLookup] = useState({ reference: '', email: '' });
   const [retrievedBooking, setRetrievedBooking] = useState(null);
+  const [cancellingCustomerBooking, setCancellingCustomerBooking] = useState(false);
+  const [clockMs, setClockMs] = useState(() => Date.now());
   const [staffToken, setStaffToken] = useState(() => sessionStorage.getItem('flimhall-staff-token') || '');
   const [staffProfile, setStaffProfile] = useState(() => {
     try {
@@ -294,7 +351,7 @@ export default function HomePage() {
     }
   });
   const [newStaffForm, setNewStaffForm] = useState({
-    ownerEmail: 'admin@flimhall.com',
+    ownerEmail: '',
     ownerPassword: '',
     staffName: '',
     staffEmail: '',
@@ -354,6 +411,14 @@ export default function HomePage() {
       setHoldSeconds(15 * 60);
     }
   }
+
+  // Refresh live clock every 30 seconds for customer cancellation deadline checks
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setClockMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   // 15-minute temporary seat hold countdown timer
   useEffect(() => {
@@ -522,7 +587,7 @@ export default function HomePage() {
     return () => {
       active = false;
     };
-  }, [selectedScreeningId, usingFallbackCatalog]);
+  }, [selectedScreeningId, usingFallbackCatalog, seatRefreshTick]);
 
   useEffect(() => {
     if (selectedMovieId) {
@@ -545,7 +610,7 @@ export default function HomePage() {
     setSelectedMovie(movie);
     setScreenings(defaultSchedule);
     setSelectedScreening(initialScreening);
-    setSeatData(buildFallbackSeats(initialScreening));
+    setSeatData(buildFallbackSeats(initialScreening, { includeLocalBookings: true, referenceTimeMs: Date.now() }));
     setSelectedSeats([]);
     setWheelchairSpaces(0);
     setBookingResult(null);
@@ -567,7 +632,10 @@ export default function HomePage() {
         }));
         setScreenings(enrichedSchedule);
         setSelectedScreening(enrichedSchedule[0]);
-        setSeatData(buildFallbackSeats(enrichedSchedule[0]));
+        setSeatData(
+          buildFallbackSeats(enrichedSchedule[0], { includeLocalBookings: true, referenceTimeMs: Date.now() })
+        );
+        setSeatRefreshTick((n) => n + 1);
       }
     } catch {
       // Fallback schedule and seat map remain active
@@ -658,6 +726,24 @@ export default function HomePage() {
             }
           : prev
       );
+      if (result?.booking?.screening_id && result.booking.screening_id !== selectedScreening.id) {
+        setSelectedScreening((prev) => (prev ? { ...prev, id: result.booking.screening_id } : prev));
+      }
+      setSeatRefreshTick((n) => n + 1);
+      if (selectedMovie?.id) {
+        apiRequest(`/movies/${selectedMovie.id}/screenings`)
+          .then((freshSchedule) => {
+            if (Array.isArray(freshSchedule) && freshSchedule.length > 0) {
+              setScreenings(
+                freshSchedule.map((scr, idx) => ({
+                  ...scr,
+                  auditorium: normalizeAuditoriumName(scr.auditorium, idx)
+                }))
+              );
+            }
+          })
+          .catch(() => {});
+      }
       setSelectedSeats([]);
       setWheelchairSpaces(0);
       setChildSeatCount(0);
@@ -672,10 +758,24 @@ export default function HomePage() {
       setError('');
       loadStripeStatusAndLogs();
     } catch (requestError) {
+      if (requestError?.status === 409) {
+        setShowPaymentModal(false);
+        setSelectedSeats([]);
+        setSeatRefreshTick((n) => n + 1);
+        reportError(requestError);
+        return;
+      }
       if (usingFallbackCatalog || !requestError.status) {
         const fallbackRef = `FH-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+        const endsAtIso = getShowtimeSchedule(
+          selectedScreening.starts_at,
+          selectedMovie?.duration_min || selectedScreening.duration_min
+        ).endsAtIso;
         const demoBooking = {
           booking_ref: fallbackRef,
+          screening_id: selectedScreening.id,
+          duration_min: selectedMovie?.duration_min || selectedScreening.duration_min || 120,
+          ends_at: endsAtIso,
           customer_name: customer.name,
           customer_email: customer.email.trim().toLowerCase(),
           movie_title: selectedMovie.title,
@@ -966,6 +1066,7 @@ export default function HomePage() {
 
   async function retrieveBooking(event) {
     event.preventDefault();
+    setClockMs(Date.now());
     try {
       const result = await apiRequest(
         `/bookings/${encodeURIComponent(bookingLookup.reference)}?email=${encodeURIComponent(bookingLookup.email)}`
@@ -987,6 +1088,86 @@ export default function HomePage() {
       }
       setRetrievedBooking(null);
       reportError(requestError);
+    }
+  }
+
+  async function customerCancelBooking(targetBooking) {
+    if (!targetBooking?.booking_ref || !targetBooking?.customer_email) return;
+    const now = Date.now();
+    setClockMs(now);
+    if (new Date(targetBooking.starts_at).getTime() <= now) {
+      setError('This booking can no longer be cancelled because the movie screening has already started.');
+      return;
+    }
+
+    const markLocalCancelled = () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem('flimhall-demo-bookings') || '[]');
+        const updated = stored.map((b) =>
+          String(b.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
+            ? { ...b, status: 'cancelled' }
+            : b
+        );
+        localStorage.setItem('flimhall-demo-bookings', JSON.stringify(updated));
+      } catch {
+        // Ignore storage write errors
+      }
+    };
+
+    const applyCancelledState = (message) => {
+      markLocalCancelled();
+      setRetrievedBooking((prev) =>
+        prev && String(prev.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
+          ? { ...prev, status: 'cancelled' }
+          : prev
+      );
+      setBookingResult((prev) =>
+        prev?.booking &&
+        String(prev.booking.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
+          ? { ...prev, booking: { ...prev.booking, status: 'cancelled' } }
+          : prev
+      );
+      setSeatRefreshTick((n) => n + 1);
+      if (selectedMovie?.id) {
+        apiRequest(`/movies/${selectedMovie.id}/screenings`)
+          .then((freshSchedule) => {
+            if (Array.isArray(freshSchedule) && freshSchedule.length > 0) {
+              setScreenings(
+                freshSchedule.map((scr, idx) => ({
+                  ...scr,
+                  auditorium: normalizeAuditoriumName(scr.auditorium, idx)
+                }))
+              );
+            }
+          })
+          .catch(() => {});
+      }
+      setError('');
+      setNotice(
+        message || `Booking ${targetBooking.booking_ref} has been cancelled and your seats have been released.`
+      );
+    };
+
+    setCancellingCustomerBooking(true);
+    try {
+      const result = await apiRequest(
+        `/bookings/${encodeURIComponent(targetBooking.booking_ref)}/cancel`,
+        {
+          method: 'POST',
+          body: { email: targetBooking.customer_email }
+        }
+      );
+      applyCancelledState(result.message);
+    } catch (requestError) {
+      if (usingFallbackCatalog || !requestError.status) {
+        applyCancelledState(
+          `Booking ${targetBooking.booking_ref} has been cancelled and your seats have been released.`
+        );
+        return;
+      }
+      reportError(requestError);
+    } finally {
+      setCancellingCustomerBooking(false);
     }
   }
 
@@ -1125,7 +1306,7 @@ export default function HomePage() {
         newStaffForm.ownerPassword === 'FlimHallAdmin2026!';
       if (ownerEmailLower !== 'admin@flimhall.com' || !validOwnerPass) {
         setError(
-          'Only the Main Admin Owner (admin@flimhall.com / FlimHall2026!) can authorize creating a new staff account.'
+          'Only the Main Admin Owner can authorize creating a new staff account.'
         );
         return;
       }
@@ -1699,44 +1880,11 @@ export default function HomePage() {
 
       {view === 'movies' && (
         <>
-          <section className="hero" id="home">
-            <div className="hero-content">
-              <span className="eyebrow">
-                <span className="live-dot" /> THE BIG SCREEN IS CALLING
-              </span>
-              <h1>
-                Make tonight
-                <br />a <em>movie night.</em>
-              </h1>
-              <p>
-                Find your next favorite, pick the perfect seats across our Oulu and Tampere screens, and settle in. Your
-                cinema experience starts here.
-              </p>
-              <a className="button button-primary" href="#movie-list">
-                Explore movies <span aria-hidden="true">↓</span>
-              </a>
-            </div>
-            <div className="hero-art" aria-hidden="true">
-              <div className="film-frame">
-                <span>FLIMHALL</span>
-                <strong>
-                  GOOD
-                  <br />
-                  STORIES
-                  <br />
-                  <i>LIVE HERE.</i>
-                </strong>
-                <small>EST. TONIGHT · SCREEN 01 &amp; 02</small>
-              </div>
-              <span className="hero-orbit orbit-one" />
-              <span className="hero-orbit orbit-two" />
-            </div>
-            <div className="hero-foot">
-              <span>01 — PICK A FILM</span>
-              <span>02 — CHOOSE YOUR SEAT (NO ROW 13 · ♿ ACCESSIBLE)</span>
-              <span>03 — DOORS OPEN 15M BEFORE ADS</span>
-            </div>
-          </section>
+          <FeaturedMovieCarousel
+            catalogMovies={movies}
+            onBookTickets={(movie) => selectMovie(movie)}
+            onSeeDetails={(movie) => selectMovie(movie)}
+          />
 
           <section className="movie-section" id="movie-list">
             <div className="section-heading">
@@ -1813,14 +1961,23 @@ export default function HomePage() {
               {visibleScreenings.length ? (
                 <div className="screening-list">
                   {visibleScreenings.map((screening) => {
-                    const timeline = getShowtimeSchedule(screening.starts_at);
+                    const timeline = getShowtimeSchedule(
+                      screening.starts_at,
+                      screening.duration_min || selectedMovie?.duration_min
+                    );
                     return (
                       <button
                         className={`screening-option ${selectedScreening?.id === screening.id ? 'chosen' : ''}`}
                         key={screening.id}
                         onClick={() => {
                           setSelectedScreening(screening);
-                          setSeatData(buildFallbackSeats(screening));
+                          setSeatData(
+                            buildFallbackSeats(screening, {
+                              includeLocalBookings: true,
+                              referenceTimeMs: Date.now()
+                            })
+                          );
+                          setSeatRefreshTick((n) => n + 1);
                           setSelectedSeats([]);
                           setWheelchairSpaces(0);
                           setBookingResult(null);
@@ -1833,7 +1990,7 @@ export default function HomePage() {
                         </small>
                         <small className="timeline-note">
                           Doors {timeline.doorsOpenTime} · Ads {timeline.adsStartTime} (12m) · Film{' '}
-                          {timeline.filmStartTime}
+                          {timeline.filmStartTime} · Ends {timeline.endsAtTime}
                         </small>
                         <strong>€{Number(screening.base_price).toFixed(2)}</strong>
                       </button>
@@ -1870,7 +2027,7 @@ export default function HomePage() {
                             onChange={() => setPaymentMode('online')}
                           />
                           <strong>1. Pay Online Now (Guest or Member)</strong>
-                          <small>No account required · Max 6 tickets per payment · For 7+ tickets, complete a 2nd payment</small>
+                          <small>No account required · Max 6 tickets per payment · Free cancellation before screening starts</small>
                         </label>
                         <label className={`mode-card ${paymentMode === 'counter' ? 'active' : ''}`}>
                           <input
@@ -1881,7 +2038,7 @@ export default function HomePage() {
                             onChange={() => setPaymentMode('counter')}
                           />
                           <strong>2. Reserve &amp; Pay at Theater Counter</strong>
-                          <small>Requires Customer Account · Max 6 tickets per booking · Collect 2h before showtime</small>
+                          <small>Requires Customer Account · Max 6 tickets per booking · Cancel anytime before showtime starts</small>
                         </label>
                       </div>
                     </div>
@@ -2277,10 +2434,19 @@ export default function HomePage() {
                         : 'status: "paid" · webhook: checkout.session.completed'})
                     </p>
                     <p className={bookingResult.emailStatus === 'sent' ? 'email-sent' : 'email-warning'}>
-                      {bookingResult.paymentMode === 'counter'
-                        ? 'Counter reservation saved. Please collect and pay at least 2 hours before showtime.'
-                        : '✓ Verified via Stripe Hosted Checkout & webhook event checkout.session.completed. Paid tickets are final and cannot be cancelled.'}
+                      {bookingResult.booking.status === 'cancelled'
+                        ? 'This booking has been cancelled and its seats have been released back to the auditorium.'
+                        : bookingResult.paymentMode === 'counter'
+                          ? 'Counter reservation saved. You can cancel anytime before the movie screening starts.'
+                          : '✓ Verified via Stripe Hosted Checkout & webhook event checkout.session.completed. You can cancel anytime before the movie screening starts.'}
                     </p>
+                    {bookingResult.booking.status === 'confirmed' && (
+                      <p className="cancel-window-note">
+                        {formatTimeUntilStart(bookingResult.booking.starts_at, clockMs)
+                          ? `⏱ Cancellation open until screening starts (${formatTimeUntilStart(bookingResult.booking.starts_at, clockMs)} remaining).`
+                          : 'Cancellation closed — this movie screening has already started.'}
+                      </p>
+                    )}
                     <div className="form-actions" style={{ marginTop: '14px' }}>
                       <button
                         type="button"
@@ -2291,11 +2457,23 @@ export default function HomePage() {
                           setWheelchairSpaces(0);
                           setChildSeatCount(0);
                           setHoldSeconds(15 * 60);
+                          setSeatRefreshTick((n) => n + 1);
                           setNotice('Ready for your next payment — select up to 6 additional tickets for this screening.');
                         }}
                       >
                         Need more than 6 tickets? Book additional seats (2nd payment) →
                       </button>
+                      {bookingResult.booking.status === 'confirmed' &&
+                        Boolean(formatTimeUntilStart(bookingResult.booking.starts_at, clockMs)) && (
+                          <button
+                            type="button"
+                            className="button button-danger"
+                            disabled={cancellingCustomerBooking}
+                            onClick={() => customerCancelBooking(bookingResult.booking)}
+                          >
+                            {cancellingCustomerBooking ? 'Cancelling…' : 'Cancel this booking'}
+                          </button>
+                        )}
                     </div>
                   </div>
                 </div>
@@ -2412,6 +2590,33 @@ export default function HomePage() {
               <p>
                 Reference: <strong>{retrievedBooking.booking_ref}</strong>
               </p>
+              {retrievedBooking.status === 'confirmed' ? (
+                formatTimeUntilStart(retrievedBooking.starts_at, clockMs) ? (
+                  <div className="customer-cancel-box">
+                    <p className="cancel-window-note">
+                      ⏱ Cancellation open before screening starts —{' '}
+                      <strong>{formatTimeUntilStart(retrievedBooking.starts_at, clockMs)}</strong> remaining until{' '}
+                      {formatDate(retrievedBooking.starts_at)}.
+                    </p>
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      disabled={cancellingCustomerBooking}
+                      onClick={() => customerCancelBooking(retrievedBooking)}
+                    >
+                      {cancellingCustomerBooking ? 'Cancelling…' : 'Cancel booking & release seats'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="cancel-closed-note">
+                    Cancellation closed — this movie screening has already started.
+                  </p>
+                )
+              ) : (
+                <p className="cancel-closed-note">
+                  This booking has been cancelled and its seats have been released.
+                </p>
+              )}
             </article>
           )}
         </section>
@@ -2426,7 +2631,7 @@ export default function HomePage() {
               <p className="workspace-intro">
                 {staffAuthMode === 'signin'
                   ? 'Sign in as the Main Admin Owner or Theater Staff to manage movies, screenings, and customer bookings.'
-                  : 'Main Admin Owner (admin@flimhall.com) can create new staff email and password credentials here.'}
+                  : 'Main Admin Owner can create new staff email and password credentials here.'}
               </p>
 
               <div className="form-actions" style={{ marginBottom: '22px' }}>
@@ -2471,9 +2676,6 @@ export default function HomePage() {
                     </label>
                     <button className="button button-primary">Sign in</button>
                   </form>
-                  <p className="muted-note">
-                    Main Admin Owner Credentials: <strong>admin@flimhall.com</strong> / <strong>FlimHall2026!</strong>
-                  </p>
                 </>
               ) : (
                 <form className="stack-form retrieve-form" onSubmit={createStaffAccount}>
@@ -2492,7 +2694,7 @@ export default function HomePage() {
                     <input
                       required
                       type="password"
-                      placeholder="Enter FlimHall2026!"
+                      placeholder="Enter owner password"
                       value={newStaffForm.ownerPassword}
                       onChange={(e) => setNewStaffForm({ ...newStaffForm, ownerPassword: e.target.value })}
                     />

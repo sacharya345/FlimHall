@@ -4,11 +4,12 @@ import { customerAuth, login, registerStaff } from '../controllers/authControlle
 import {
   getMovie,
   getSeats,
+  listFeaturedMovies,
   listGenres,
   listMovies,
   listScreenings
 } from '../controllers/movieController.js';
-import { createBooking, retrieveBooking } from '../controllers/bookingController.js';
+import { cancelCustomerBooking, createBooking, retrieveBooking } from '../controllers/bookingController.js';
 import {
   cancelCheckoutSession,
   configureStripeTestKey,
@@ -43,6 +44,7 @@ router.post('/auth/customer', customerAuth);
 router.post('/auth/staff', registerStaff);
 
 router.get('/movies/genres', listGenres);
+router.get('/movies/featured', listFeaturedMovies);
 router.get('/movies', listMovies);
 router.get('/movies/:id/screenings', listScreenings);
 router.get('/movies/:id', getMovie);
@@ -50,6 +52,7 @@ router.get('/screenings/:id/seats', getSeats);
 
 router.post('/bookings', createBooking);
 router.get('/bookings/:reference', retrieveBooking);
+router.post('/bookings/:reference/cancel', cancelCustomerBooking);
 
 router.get('/stripe/status', getStripeStatus);
 router.post('/stripe/configure-test-key', configureStripeTestKey);
