@@ -362,6 +362,12 @@ export default function HomePage() {
   const selectedMovieId = selectedMovie?.id;
   const selectedScreeningId = selectedScreening?.id;
 
+  useEffect(() => {
+    if (!error) return undefined;
+    const timeoutId = window.setTimeout(() => setError(''), 10_000);
+    return () => window.clearTimeout(timeoutId);
+  }, [error]);
+
   const MAX_TICKETS_PER_PAYMENT = 6;
   const totalSelectedTickets = selectedSeats.length + wheelchairSpaces;
 
