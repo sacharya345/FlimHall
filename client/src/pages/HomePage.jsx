@@ -368,6 +368,12 @@ export default function HomePage() {
     return () => window.clearTimeout(timeoutId);
   }, [error]);
 
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeoutId = window.setTimeout(() => setNotice(''), 10_000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   const MAX_TICKETS_PER_PAYMENT = 6;
   const totalSelectedTickets = selectedSeats.length + wheelchairSpaces;
 
