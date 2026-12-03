@@ -1671,7 +1671,6 @@ export default function HomePage() {
           <FeaturedMovieCarousel
             catalogMovies={movies}
             onBookTickets={(movie) => selectMovie(movie)}
-            onSeeDetails={(movie) => selectMovie(movie)}
           />
 
           <section className="movie-section" id="movie-list">
