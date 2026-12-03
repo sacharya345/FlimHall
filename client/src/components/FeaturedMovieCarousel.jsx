@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchFeaturedMovies } from '../services/api';
+import { apiRequest, fetchFeaturedMovies } from '../services/api';
 import './FeaturedMovieCarousel.css';
 
 function normalizeFeaturedMovies(rawList = []) {
@@ -32,7 +32,7 @@ function splitMovieTitle(title = '') {
 export default function FeaturedMovieCarousel({
   catalogMovies = [],
   onBookTickets,
-  onSeeDetails
+  onShowtimes
 }) {
   const [featuredMovies, setFeaturedMovies] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -41,6 +41,9 @@ export default function FeaturedMovieCarousel({
   const [fetchError, setFetchError] = useState('');
   const [failedImages, setFailedImages] = useState({});
   const [trailerModalMovie, setTrailerModalMovie] = useState(null);
+  const [detailsModalMovie, setDetailsModalMovie] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -122,23 +125,24 @@ export default function FeaturedMovieCarousel({
   }, [totalSlides]);
 
   useEffect(() => {
-    if (isPaused || trailerModalMovie || prefersReducedMotion || totalSlides <= 1) {
+    if (isPaused || trailerModalMovie || detailsModalMovie || prefersReducedMotion || totalSlides <= 1) {
       return undefined;
     }
-    const timer = window.setInterval(goToNext, 6000);
+    const timer = window.setInterval(goToNext, 3000);
     return () => window.clearInterval(timer);
-  }, [isPaused, trailerModalMovie, prefersReducedMotion, totalSlides, goToNext]);
+  }, [isPaused, trailerModalMovie, detailsModalMovie, prefersReducedMotion, totalSlides, goToNext]);
 
   useEffect(() => {
-    if (!trailerModalMovie) return undefined;
+    if (!trailerModalMovie && !detailsModalMovie) return undefined;
     const handleEsc = (event) => {
       if (event.key === 'Escape') {
         setTrailerModalMovie(null);
+        setDetailsModalMovie(null);
       }
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [trailerModalMovie]);
+  }, [trailerModalMovie, detailsModalMovie]);
 
   function handleKeyDown(event) {
     if (event.key === 'ArrowLeft') {
@@ -152,6 +156,24 @@ export default function FeaturedMovieCarousel({
 
   function scrollToCatalogue() {
     document.getElementById('movie-list')?.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  async function openMovieDetails(movie) {
+    setDetailsModalMovie(movie);
+    setDetailsLoading(Boolean(movie.id));
+    setDetailsError('');
+    if (!movie.id) return;
+
+    try {
+      const details = await apiRequest(`/movies/${movie.id}`);
+      setDetailsModalMovie((current) =>
+        current?.id === movie.id ? { ...current, ...details } : current
+      );
+    } catch (error) {
+      setDetailsError(error.message || `Could not load details for ${movie.title}.`);
+    } finally {
+      setDetailsLoading(false);
+    }
   }
 
   if (!targetMovie) {
@@ -246,7 +268,7 @@ export default function FeaturedMovieCarousel({
             <button
               type="button"
               className="featured-btn featured-btn-secondary"
-              onClick={() => onSeeDetails?.(targetMovie)}
+              onClick={() => openMovieDetails(targetMovie)}
             >
               See details
             </button>
@@ -402,6 +424,59 @@ export default function FeaturedMovieCarousel({
                   <p>Trailer preview is currently unavailable for {trailerModalMovie.title}.</p>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {detailsModalMovie && (
+        <div
+          className="featured-trailer-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="featured-details-title"
+          onClick={() => setDetailsModalMovie(null)}
+        >
+          <div
+            className="featured-trailer-modal featured-details-modal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="featured-trailer-modal-head">
+              <div>
+                <span className="featured-eyebrow">MOVIE DETAILS</span>
+                <h3 id="featured-details-title">{detailsModalMovie.title}</h3>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setDetailsModalMovie(null)}
+                aria-label="Close movie details"
+              >
+                ×
+              </button>
+            </div>
+            <div className="featured-details-meta">
+              {detailsModalMovie.genre && <span>{detailsModalMovie.genre}</span>}
+              {detailsModalMovie.age_rating && <span>{detailsModalMovie.age_rating}</span>}
+              {detailsModalMovie.duration_min && <span>{detailsModalMovie.duration_min} min</span>}
+              {detailsModalMovie.release_year && <span>{detailsModalMovie.release_year}</span>}
+            </div>
+            <p className="featured-details-description">
+              {detailsModalMovie.description || 'No description is available for this movie yet.'}
+            </p>
+            {detailsLoading && <p className="featured-details-status">Loading full movie details…</p>}
+            {detailsError && <p className="featured-details-status" role="alert">{detailsError}</p>}
+            <div className="featured-details-actions">
+              <button
+                type="button"
+                className="featured-btn featured-btn-primary"
+                onClick={() => {
+                  setDetailsModalMovie(null);
+                  onShowtimes?.(detailsModalMovie);
+                }}
+              >
+                View showtimes
+              </button>
             </div>
           </div>
         </div>

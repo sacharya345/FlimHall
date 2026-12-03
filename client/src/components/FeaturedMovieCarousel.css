@@ -422,6 +422,45 @@
   box-shadow: 0 28px 60px rgba(0, 0, 0, 0.75);
 }
 
+.featured-details-modal {
+  width: min(680px, 100%);
+}
+
+.featured-details-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.featured-details-meta span {
+  padding: 4px 9px;
+  border: 1px solid #38342c;
+  border-radius: 999px;
+  color: #c8c4ba;
+  font-size: 12px;
+}
+
+.featured-details-description {
+  margin: 0;
+  color: #c9c6be;
+  font-size: 15px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.featured-details-status {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.featured-details-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
 .featured-trailer-modal-head {
   display: flex;
   align-items: center;

@@ -247,7 +247,7 @@ function MovieCard({ movie, onSelect }) {
             onSelect(movie);
           }}
         >
-          Movie details and showtimes <span aria-hidden="true">→</span>
+          Movie details &amp; showtimes <span aria-hidden="true">→</span>
         </button>
       </div>
     </article>
@@ -268,6 +268,10 @@ export default function HomePage() {
   const [usingFallbackCatalog, setUsingFallbackCatalog] = useState(false);
 
   const [selectedMovie, setSelectedMovie] = useState(null);
+  const [movieDetailsModal, setMovieDetailsModal] = useState(null);
+  const [movieDetailsLoading, setMovieDetailsLoading] = useState(false);
+  const [movieDetailsError, setMovieDetailsError] = useState('');
+  const movieDetailsRequestId = useRef(0);
   const [screenings, setScreenings] = useState([]);
   const [selectedScreening, setSelectedScreening] = useState(null);
   const [seatData, setSeatData] = useState(null);
@@ -607,6 +611,18 @@ export default function HomePage() {
     }
   }, [selectedMovieId]);
 
+  useEffect(() => {
+    if (!movieDetailsModal) return undefined;
+    const handleEsc = (event) => {
+      if (event.key === 'Escape') {
+        movieDetailsRequestId.current += 1;
+        setMovieDetailsModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [movieDetailsModal]);
+
   const reportError = (requestError) => {
     setError(requestError.message || 'Something went wrong. Please try again.');
     setNotice('');
@@ -652,6 +668,36 @@ export default function HomePage() {
     } catch {
       // Fallback schedule and seat map remain active
     }
+  }
+
+  async function openMovieDetails(movie) {
+    const requestId = movieDetailsRequestId.current + 1;
+    movieDetailsRequestId.current = requestId;
+    setMovieDetailsModal(movie);
+    setMovieDetailsError('');
+    setMovieDetailsLoading(Boolean(movie.id));
+    if (!movie.id) return;
+
+    try {
+      const details = await apiRequest(`/movies/${movie.id}`);
+      if (requestId === movieDetailsRequestId.current) {
+        setMovieDetailsModal((current) =>
+          current?.id === movie.id ? { ...current, ...details } : current
+        );
+      }
+    } catch (requestError) {
+      if (requestId === movieDetailsRequestId.current) {
+        setMovieDetailsError(requestError.message || `Could not load details for ${movie.title}.`);
+      }
+    } finally {
+      if (requestId === movieDetailsRequestId.current) setMovieDetailsLoading(false);
+    }
+  }
+
+  function showMovieScreenings(movie) {
+    movieDetailsRequestId.current += 1;
+    setMovieDetailsModal(null);
+    selectMovie(movie);
   }
 
   const unitBasePrice = selectedScreening ? Number(selectedScreening.base_price) : 14;
@@ -1895,6 +1941,7 @@ export default function HomePage() {
           <FeaturedMovieCarousel
             catalogMovies={movies}
             onBookTickets={(movie) => selectMovie(movie)}
+            onShowtimes={(movie) => selectMovie(movie)}
           />
 
           <section className="movie-section" id="movie-list">
