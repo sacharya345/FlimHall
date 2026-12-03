@@ -374,6 +374,18 @@ export default function HomePage() {
   const selectedMovieId = selectedMovie?.id;
   const selectedScreeningId = selectedScreening?.id;
 
+  useEffect(() => {
+    if (!error) return undefined;
+    const timeoutId = window.setTimeout(() => setError(''), 10_000);
+    return () => window.clearTimeout(timeoutId);
+  }, [error]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeoutId = window.setTimeout(() => setNotice(''), 10_000);
+    return () => window.clearTimeout(timeoutId);
+  }, [notice]);
+
   const MAX_TICKETS_PER_PAYMENT = 6;
   const totalSelectedTickets = selectedSeats.length + wheelchairSpaces;
 
@@ -1883,7 +1895,6 @@ export default function HomePage() {
           <FeaturedMovieCarousel
             catalogMovies={movies}
             onBookTickets={(movie) => selectMovie(movie)}
-            onSeeDetails={(movie) => selectMovie(movie)}
           />
 
           <section className="movie-section" id="movie-list">
