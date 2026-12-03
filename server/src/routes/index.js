@@ -11,6 +11,15 @@ import {
 } from '../controllers/movieController.js';
 import { cancelCustomerBooking, createBooking, retrieveBooking } from '../controllers/bookingController.js';
 import {
+  cancelCheckoutSession,
+  configureStripeTestKey,
+  createCheckoutSession,
+  getStripeLogs,
+  getStripeStatus,
+  logSandboxStripeEvent,
+  verifyCheckoutSession
+} from '../controllers/stripeController.js';
+import {
   cancelBooking,
   cancelScreening,
   createMovie,
@@ -44,6 +53,14 @@ router.get('/screenings/:id/seats', getSeats);
 router.post('/bookings', createBooking);
 router.get('/bookings/:reference', retrieveBooking);
 router.post('/bookings/:reference/cancel', cancelCustomerBooking);
+
+router.get('/stripe/status', getStripeStatus);
+router.post('/stripe/configure-test-key', configureStripeTestKey);
+router.post('/checkout-sessions', createCheckoutSession);
+router.post('/stripe/verify-session', verifyCheckoutSession);
+router.post('/stripe/cancel-session', cancelCheckoutSession);
+router.post('/stripe/log-attempt', logSandboxStripeEvent);
+router.get('/stripe/logs', getStripeLogs);
 
 router.use('/admin', requireStaff);
 router.get('/admin/movies', listAdminMovies);

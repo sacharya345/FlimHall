@@ -905,6 +905,62 @@ a { color: inherit; }
   font-family: monospace;
   font-size: 10.5px;
 }
+.stripe-live-connect-banner {
+  padding: 14px 18px;
+  border-bottom: 1px solid #23263a;
+  background: linear-gradient(90deg, #171b34 0%, #111425 100%);
+}
+.stripe-live-connected-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.stripe-live-connected-row > div {
+  flex: 1 1 380px;
+}
+.stripe-live-connected-row p,
+.stripe-key-setup-box p {
+  margin: 6px 0 0;
+  color: #d1d5db;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.stripe-connected-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: 1px solid #10b981;
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+.stripe-key-setup-box {
+  display: grid;
+  gap: 10px;
+}
+.stripe-key-setup-box strong {
+  color: #fcd34d;
+  font-size: 13px;
+}
+.stripe-key-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.stripe-key-input-row input {
+  flex: 1 1 280px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #3c4266;
+  background: #0b0d16;
+  color: #fff;
+  font-family: monospace;
+  font-size: 12.5px;
+}
 .state-step {
   padding: 2px 6px;
   border-radius: 3px;
