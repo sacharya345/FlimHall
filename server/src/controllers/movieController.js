@@ -155,6 +155,7 @@ export async function listScreenings(req, res) {
      JOIN auditoriums a ON a.id = s.auditorium_id
      JOIN movies m ON m.id = s.movie_id
      WHERE s.movie_id = $1 AND s.status = 'scheduled' AND s.starts_at > now()
+       AND ((s.starts_at AT TIME ZONE 'Europe/Helsinki')::time BETWEEN TIME '11:00' AND TIME '22:00')
        AND ($2 = '' OR s.starts_at::date = $2::date)
      ORDER BY s.starts_at`,
     [parseId(req.params.id, 'Movie ID'), date]

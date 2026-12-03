@@ -87,9 +87,16 @@ export async function resolveOrCreateScreening(client, { screeningId, movieInput
   );
   const auditorium = audRows[0];
   const parsedStart = screeningInput?.starts_at ? new Date(screeningInput.starts_at) : null;
-  const startsAt = parsedStart && Number.isFinite(parsedStart.getTime()) && parsedStart > new Date()
-    ? parsedStart.toISOString()
-    : new Date(Date.now() + 2 * 3600_000).toISOString();
+  let candidateStart = parsedStart && Number.isFinite(parsedStart.getTime()) && parsedStart > new Date()
+    ? new Date(parsedStart)
+    : new Date();
+  if (candidateStart.getHours() < 11) {
+    candidateStart.setHours(11, 0, 0, 0);
+  } else if (candidateStart.getHours() > 22 || (candidateStart.getHours() === 22 && candidateStart.getMinutes() > 0) || candidateStart <= new Date()) {
+    candidateStart.setDate(candidateStart.getDate() + 1);
+    candidateStart.setHours(11, 0, 0, 0);
+  }
+  const startsAt = candidateStart.toISOString();
   const basePrice = Number(screeningInput?.base_price) > 0 ? Number(screeningInput.base_price) : 14.0;
   const { rows: existingScr } = await client.query(
     `SELECT s.id, s.starts_at, s.base_price, s.status

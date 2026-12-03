@@ -118,6 +118,19 @@ async function validateScreening(input, screeningId, client) {
     throw httpError(400, 'Choose a movie, auditorium, future date and time, and positive ticket price.');
   }
 
+  const helsinkiParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Helsinki',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(startsAt);
+  const startHour = Number(helsinkiParts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
+  const startMin = Number(helsinkiParts.find((p) => p.type === 'minute')?.value ?? 0);
+  const startTotalMinutes = startHour * 60 + startMin;
+  if (startTotalMinutes < 11 * 60 || startTotalMinutes > 22 * 60) {
+    throw httpError(400, 'Screenings can only be scheduled between 11:00 AM and 10:00 PM.');
+  }
+
   const { rows: movieRows } = await client.query('SELECT duration_min FROM movies WHERE id = $1', [movieId]);
   if (!movieRows[0]) throw httpError(400, 'Selected movie does not exist.');
   const { rows: auditoriumRows } = await client.query(

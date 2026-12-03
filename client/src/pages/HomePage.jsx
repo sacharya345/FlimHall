@@ -91,13 +91,22 @@ const FLIMHALL_AUDITORIUMS = [
   { id: 4, name: 'Tampere — Auditorium 2 (200 seats)', city: 'tampere', capacity: 200, rows: 20, cols: 10 }
 ];
 
+function nextShowtimeAtHour(hour, minute = 0) {
+  const now = new Date();
+  const candidate = new Date(now);
+  candidate.setHours(hour, minute, 0, 0);
+  if (candidate.getTime() <= now.getTime() + 15 * 60_000) {
+    candidate.setDate(candidate.getDate() + 1);
+  }
+  return candidate.toISOString();
+}
+
 function buildFallbackScreenings(movieId) {
-  const now = Date.now();
   return [
     {
       id: movieId * 100 + 1,
       movie_id: movieId,
-      starts_at: new Date(now + 2 * 3600_000).toISOString(),
+      starts_at: nextShowtimeAtHour(11, 0),
       base_price: 14.0,
       auditorium: 'Oulu — Auditorium 1 (100 seats)',
       city: 'oulu',
@@ -106,7 +115,7 @@ function buildFallbackScreenings(movieId) {
     {
       id: movieId * 100 + 2,
       movie_id: movieId,
-      starts_at: new Date(now + 4 * 3600_000).toISOString(),
+      starts_at: nextShowtimeAtHour(15, 30),
       base_price: 14.0,
       auditorium: 'Oulu — Auditorium 2 (200 seats)',
       city: 'oulu',
@@ -115,7 +124,7 @@ function buildFallbackScreenings(movieId) {
     {
       id: movieId * 100 + 3,
       movie_id: movieId,
-      starts_at: new Date(now + 3 * 3600_000).toISOString(),
+      starts_at: nextShowtimeAtHour(11, 0),
       base_price: 14.0,
       auditorium: 'Tampere — Auditorium 1 (100 seats)',
       city: 'tampere',
@@ -124,7 +133,7 @@ function buildFallbackScreenings(movieId) {
     {
       id: movieId * 100 + 4,
       movie_id: movieId,
-      starts_at: new Date(now + 5 * 3600_000).toISOString(),
+      starts_at: nextShowtimeAtHour(15, 30),
       base_price: 14.0,
       auditorium: 'Tampere — Auditorium 2 (200 seats)',
       city: 'tampere',
@@ -1527,9 +1536,15 @@ export default function HomePage() {
 
   async function saveScreening(event) {
     event.preventDefault();
+    const pickedDate = new Date(screeningForm.starts_at);
+    const totalMins = pickedDate.getHours() * 60 + pickedDate.getMinutes();
+    if (!Number.isFinite(pickedDate.getTime()) || totalMins < 11 * 60 || totalMins > 22 * 60) {
+      setError('Screenings can only be scheduled between 11:00 AM and 10:00 PM.');
+      return;
+    }
     const body = {
       ...screeningForm,
-      starts_at: new Date(screeningForm.starts_at).toISOString()
+      starts_at: pickedDate.toISOString()
     };
     if (staffToken === 'demo-staff-token') {
       const movieObj = adminMovies.find((m) => String(m.id) === String(screeningForm.movie_id));
