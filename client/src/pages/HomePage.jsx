@@ -1944,6 +1944,67 @@ export default function HomePage() {
             onShowtimes={(movie) => selectMovie(movie)}
           />
 
+          {movieDetailsModal && (
+            <div
+              className="featured-trailer-modal-backdrop"
+              role="presentation"
+              onClick={() => {
+                movieDetailsRequestId.current += 1;
+                setMovieDetailsModal(null);
+              }}
+            >
+              <section
+                className="featured-trailer-modal featured-details-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="catalog-movie-details-title"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="featured-trailer-modal-head">
+                  <div>
+                    <span className="featured-eyebrow">MOVIE DETAILS</span>
+                    <h3 id="catalog-movie-details-title">{movieDetailsModal.title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => {
+                      movieDetailsRequestId.current += 1;
+                      setMovieDetailsModal(null);
+                    }}
+                    aria-label="Close movie details"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="featured-details-meta">
+                  {movieDetailsModal.genre && <span>{movieDetailsModal.genre}</span>}
+                  {movieDetailsModal.age_rating && <span>{movieDetailsModal.age_rating}</span>}
+                  {movieDetailsModal.duration_min && <span>{movieDetailsModal.duration_min} min</span>}
+                  {movieDetailsModal.release_year && <span>{movieDetailsModal.release_year}</span>}
+                </div>
+                <p className="featured-details-description">
+                  {movieDetailsModal.description || 'No description is available for this movie yet.'}
+                </p>
+                {movieDetailsLoading && (
+                  <p className="featured-details-status" role="status">Loading full movie details…</p>
+                )}
+                {movieDetailsError && (
+                  <p className="featured-details-status" role="alert">{movieDetailsError}</p>
+                )}
+                <div className="featured-details-actions">
+                  <button
+                    type="button"
+                    className="featured-btn featured-btn-primary"
+                    onClick={() => showMovieScreenings(movieDetailsModal)}
+                  >
+                    View showtimes
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
           <section className="movie-section" id="movie-list">
             <div className="section-heading">
               <div>
@@ -1981,7 +2042,7 @@ export default function HomePage() {
             ) : movies.length ? (
               <div className="movie-grid">
                 {movies.map((movie) => (
-                  <MovieCard key={movie.id} movie={movie} onSelect={() => selectMovie(movie)} />
+                  <MovieCard key={movie.id} movie={movie} onSelect={() => openMovieDetails(movie)} />
                 ))}
               </div>
             ) : (
