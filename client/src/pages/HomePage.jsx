@@ -85,10 +85,46 @@ function fetchAdminData(token) {
 }
 
 const FLIMHALL_AUDITORIUMS = [
-  { id: 1, name: 'Oulu — Auditorium 1 (100 seats)', city: 'oulu', capacity: 100, rows: 10, cols: 10 },
-  { id: 2, name: 'Oulu — Auditorium 2 (200 seats)', city: 'oulu', capacity: 200, rows: 20, cols: 10 },
-  { id: 3, name: 'Tampere — Auditorium 1 (100 seats)', city: 'tampere', capacity: 100, rows: 10, cols: 10 },
-  { id: 4, name: 'Tampere — Auditorium 2 (200 seats)', city: 'tampere', capacity: 200, rows: 20, cols: 10 }
+  {
+    id: 1,
+    name: 'Oulu — Auditorium 1 (100 seats)',
+    city: 'oulu',
+    address: 'Kauppurienkatu 45, 90100 Oulu, Finland',
+    phone: '+358 8 5542 3890',
+    capacity: 100,
+    rows: 10,
+    cols: 10
+  },
+  {
+    id: 2,
+    name: 'Oulu — Auditorium 2 (200 seats)',
+    city: 'oulu',
+    address: 'Kauppurienkatu 45, 90100 Oulu, Finland',
+    phone: '+358 8 5542 3890',
+    capacity: 200,
+    rows: 20,
+    cols: 10
+  },
+  {
+    id: 3,
+    name: 'Tampere — Auditorium 1 (100 seats)',
+    city: 'tampere',
+    address: 'Hämeenkatu 27, 33100 Tampere, Finland',
+    phone: '+358 2 2641 7520',
+    capacity: 100,
+    rows: 10,
+    cols: 10
+  },
+  {
+    id: 4,
+    name: 'Tampere — Auditorium 2 (200 seats)',
+    city: 'tampere',
+    address: 'Hämeenkatu 27, 33100 Tampere, Finland',
+    phone: '+358 2 2641 7520',
+    capacity: 200,
+    rows: 20,
+    cols: 10
+  }
 ];
 
 function nextShowtimeAtHour(hour, minute = 0) {
@@ -1813,6 +1849,13 @@ export default function HomePage() {
                     ? 'FlimHall Tampere — Auditorium 1 & Auditorium 2'
                     : 'All FlimHall Auditoriums (Oulu & Tampere)'}
               </h2>
+              <small className="seat-rule-sub">
+                {locationFilter === 'oulu'
+                  ? 'Kauppurienkatu 45, 90100 Oulu, Finland · Tel: +358 8 5542 3890'
+                  : locationFilter === 'tampere'
+                    ? 'Hämeenkatu 27, 33100 Tampere, Finland · Tel: +358 2 2641 7520'
+                    : 'Oulu: Kauppurienkatu 45, 90100 Oulu (+358 8 5542 3890) · Tampere: Hämeenkatu 27, 33100 Tampere (+358 2 2641 7520)'}
+              </small>
             </div>
             <button
               type="button"
@@ -1852,10 +1895,13 @@ export default function HomePage() {
                     <span className="auditorium-cap-badge">{aud.capacity} SEATS</span>
                   </div>
                   <h3>{aud.name}</h3>
+                  <p style={{ marginBottom: '6px', color: '#cfccc4' }}>
+                    {aud.address} · {aud.phone}
+                  </p>
                   <p>
                     {aud.rows} rows × {aud.cols} seats/row
-                    {aud.rows > 12 ? ' (Row 13 & Seat #13 skipped)' : ' (Seat #13 skipped)'} · ♿ 10 Open
-                    Wheelchair Spaces in front of Row 1 (20% OFF)
+                    {aud.rows > 12 ? ' (Row 13 & Seat #13 skipped)' : ' (Seat #13 skipped)'} · Seat #1 Staff Only · ♿ 10
+                    Open Wheelchair Spaces in front of Row 1 (20% OFF)
                   </p>
                   <div className="auditorium-card-actions">
                     <span className="auditorium-view-indicator">

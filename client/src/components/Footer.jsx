@@ -61,10 +61,14 @@ export default function Footer({ onNavigate }) {
           <ul className="footer-meta-list">
             <li>
               <strong>Oulu Cinema</strong>
+              <span>Kauppurienkatu 45, 90100 Oulu, Finland</span>
+              <span>Tel: +358 8 5542 3890</span>
               <span>Auditorium 1 (100 seats) · Auditorium 2 (200 seats)</span>
             </li>
             <li>
               <strong>Tampere Cinema</strong>
+              <span>Hämeenkatu 27, 33100 Tampere, Finland</span>
+              <span>Tel: +358 2 2641 7520</span>
               <span>Auditorium 1 (100 seats) · Auditorium 2 (200 seats)</span>
             </li>
           </ul>
@@ -74,16 +78,16 @@ export default function Footer({ onNavigate }) {
           <h4>Customer Info &amp; Contact</h4>
           <ul className="footer-meta-list">
             <li>
-              <strong>Opening Hours</strong>
-              <span>Daily 11:00 – 23:30 (Doors open 15 min before showtime)</span>
+              <strong>Screening Hours</strong>
+              <span>Daily 11:00 AM – 10:00 PM (Doors open 15 min before showtime)</span>
             </li>
             <li>
-              <strong>Support</strong>
-              <span>support@flimhall.fi · +358 8 555 0199</span>
+              <strong>Theater Phones</strong>
+              <span>Oulu: +358 8 5542 3890 · Tampere: +358 2 2641 7520</span>
             </li>
             <li>
               <strong>Booking Policy</strong>
-              <span>Counter reservations &amp; cancellations close 2h before showtime</span>
+              <span>Max 6 tickets per payment · Cancel anytime before showtime starts</span>
             </li>
           </ul>
         </div>
