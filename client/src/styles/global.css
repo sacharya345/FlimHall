@@ -149,6 +149,7 @@ a { color: inherit; }
 .movie-art-placeholder span { color: var(--accent-bright); font-size: 9px; letter-spacing: 2px; text-transform: uppercase; }
 .movie-art-placeholder strong { max-width: 230px; margin-top: 8px; font-family: 'Segoe UI', system-ui, sans-serif; font-size: 27px; line-height: 1.1; }
 .movie-card-copy { padding: 16px 17px 18px; }
+.movie-card-copy > .movie-release-date { margin-top: -7px; color: var(--accent-bright); }
 .movie-card-heading { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
 .movie-card h3 { margin: 0; font-family: 'Segoe UI', system-ui, sans-serif; font-size: 16px; font-weight: 600; }
 .movie-card-copy > p { margin: 7px 0 14px; color: var(--muted); font-size: 11px; }

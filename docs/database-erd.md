@@ -33,6 +33,7 @@ erDiagram
         text trailer_url
         boolean is_featured
         integer release_year
+        date release_date
         timestamptz created_at
         timestamptz updated_at
     }
@@ -113,6 +114,8 @@ erDiagram
 - `database/migrations/003_user_accounts.sql` — Adds user profile fields and customer role support.
 - `database/migrations/004_booking_payment_details.sql` — Adds booking payment details.
 - `database/migrations/005_featured_movies.sql` — Adds featured-movie fields and initializes featured titles.
+- `database/migrations/006_coming_soon_movies.sql` — Adds release dates and seeds four 2027 Coming Soon movies.
+- `database/migrations/007_remove_sonic_from_coming_soon.sql` — Removes Sonic the Hedgehog 4 from the Coming Soon examples.
 - `database/seeds/001_demo_data.sql` — Idempotently inserts sample movies, auditoriums, and screenings.
 - Applied migration filenames and timestamps are stored in `schema_migrations`.
 

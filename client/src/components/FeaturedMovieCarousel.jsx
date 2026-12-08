@@ -32,7 +32,9 @@ function splitMovieTitle(title = '') {
 export default function FeaturedMovieCarousel({
   catalogMovies = [],
   onBookTickets,
-  onShowtimes
+  onShowtimes,
+  activeCatalogTab = 'now-playing',
+  onCatalogTabChange
 }) {
   const [featuredMovies, setFeaturedMovies] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -353,15 +355,23 @@ export default function FeaturedMovieCarousel({
         <div className="featured-bottom-tabs">
           <button
             type="button"
-            className="featured-tab-pill active"
-            onClick={scrollToCatalogue}
+            className={activeCatalogTab === 'now-playing' ? 'featured-tab-pill active' : 'featured-tab-pill'}
+            aria-pressed={activeCatalogTab === 'now-playing'}
+            onClick={() => {
+              onCatalogTabChange?.('now-playing');
+              scrollToCatalogue();
+            }}
           >
             Now Playing
           </button>
           <button
             type="button"
-            className="featured-tab-pill"
-            onClick={scrollToCatalogue}
+            className={activeCatalogTab === 'coming-soon' ? 'featured-tab-pill active' : 'featured-tab-pill'}
+            aria-pressed={activeCatalogTab === 'coming-soon'}
+            onClick={() => {
+              onCatalogTabChange?.('coming-soon');
+              scrollToCatalogue();
+            }}
           >
             Coming Soon
           </button>

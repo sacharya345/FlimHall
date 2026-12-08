@@ -2,17 +2,20 @@ import pool from '../db.js';
 import { httpError, parseId } from '../utils/httpError.js';
 import { hashPassword } from '../utils/passwords.js';
 
-function validateMovie(input) {
+export function validateMovie(input) {
   input = input && typeof input === 'object' ? input : {};
   const posterUrl = String(input.poster_url || '').trim() || null;
   const backdropUrl = String(input.backdrop_url || '').trim() || posterUrl;
   const trailerUrl = String(input.trailer_url || '').trim() || null;
+  const releaseDate = String(input.release_date || '').trim() || null;
+  const parsedReleaseDate = releaseDate ? new Date(`${releaseDate}T00:00:00.000Z`) : null;
   const movie = {
     title: String(input.title || '').trim(),
     description: String(input.description || '').trim(),
     genre: String(input.genre || '').trim(),
     duration_min: Number(input.duration_min),
     release_year: Number(input.release_year),
+    release_date: releaseDate,
     age_rating: String(input.age_rating || '').trim(),
     poster_url: posterUrl,
     backdrop_url: backdropUrl,
@@ -22,12 +25,16 @@ function validateMovie(input) {
   if (!movie.title || movie.title.length > 180 || !movie.genre || movie.genre.length > 80
     || !Number.isInteger(movie.duration_min) || movie.duration_min < 1 || movie.duration_min > 600
     || !Number.isInteger(movie.release_year) || movie.release_year < 1888 || movie.release_year > 2100
+    || (releaseDate && (!/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)
+      || !Number.isFinite(parsedReleaseDate.getTime())
+      || parsedReleaseDate.toISOString().slice(0, 10) !== releaseDate
+      || Number(releaseDate.slice(0, 4)) !== movie.release_year))
     || movie.description.length > 5000 || movie.age_rating.length > 20
     || (movie.poster_url && movie.poster_url.length > 2048)
     || (movie.poster_url && !/^(https?:\/\/|\/posters\/)/i.test(movie.poster_url))
     || (movie.backdrop_url && movie.backdrop_url.length > 2048)
     || (movie.trailer_url && movie.trailer_url.length > 2048)) {
-    throw httpError(400, 'Enter a title, genre, valid duration and release year, and optional HTTP(S) or /posters/ poster URL.');
+    throw httpError(400, 'Enter a title, genre, valid duration and release year, an optional matching release date, and an optional HTTP(S) or /posters/ poster URL.');
   }
   return movie;
 }
@@ -57,16 +64,21 @@ async function withTransaction(work) {
 }
 
 export async function listAdminMovies(req, res) {
-  const { rows } = await pool.query('SELECT * FROM movies ORDER BY title');
+  const { rows } = await pool.query(
+    `SELECT id, title, description, genre, duration_min, age_rating, release_year,
+            to_char(release_date, 'YYYY-MM-DD') AS release_date,
+            poster_url, backdrop_url, trailer_url, is_featured, created_at, updated_at
+     FROM movies ORDER BY title`
+  );
   res.json(rows);
 }
 
 export async function createMovie(req, res) {
   const movie = validateMovie(req.body);
   const { rows } = await pool.query(
-    `INSERT INTO movies (title, description, genre, duration_min, release_year, age_rating, poster_url, backdrop_url, trailer_url, is_featured)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-    [movie.title, movie.description, movie.genre, movie.duration_min, movie.release_year, movie.age_rating, movie.poster_url, movie.backdrop_url, movie.trailer_url, movie.is_featured]
+    `INSERT INTO movies (title, description, genre, duration_min, release_year, release_date, age_rating, poster_url, backdrop_url, trailer_url, is_featured)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+    [movie.title, movie.description, movie.genre, movie.duration_min, movie.release_year, movie.release_date, movie.age_rating, movie.poster_url, movie.backdrop_url, movie.trailer_url, movie.is_featured]
   );
   res.status(201).json(rows[0]);
 }
@@ -75,10 +87,10 @@ export async function updateMovie(req, res) {
   const movie = validateMovie(req.body);
   const { rows } = await pool.query(
     `UPDATE movies SET title = $1, description = $2, genre = $3, duration_min = $4,
-       release_year = $5, age_rating = $6, poster_url = $7, backdrop_url = $8,
-       trailer_url = $9, is_featured = $10, updated_at = now()
-     WHERE id = $11 RETURNING *`,
-    [movie.title, movie.description, movie.genre, movie.duration_min, movie.release_year, movie.age_rating, movie.poster_url, movie.backdrop_url, movie.trailer_url, movie.is_featured, parseId(req.params.id, 'Movie ID')]
+       release_year = $5, release_date = $6, age_rating = $7, poster_url = $8, backdrop_url = $9,
+       trailer_url = $10, is_featured = $11, updated_at = now()
+     WHERE id = $12 RETURNING *`,
+    [movie.title, movie.description, movie.genre, movie.duration_min, movie.release_year, movie.release_date, movie.age_rating, movie.poster_url, movie.backdrop_url, movie.trailer_url, movie.is_featured, parseId(req.params.id, 'Movie ID')]
   );
   if (!rows[0]) throw httpError(404, 'Movie not found.');
   res.json(rows[0]);

@@ -6,6 +6,7 @@ frontend, an Express API, and PostgreSQL persistence.
 ## Features
 
 - Browse, search, and filter movies by genre; view release years, details, and future showtimes.
+- Browse movies with future release dates through the Coming Soon tab; staff can manage release dates.
 - View seat availability, choose seats, check prices, and confirm bookings.
 - Retrieve a booking using its reference and booking email.
 - Staff sign-in and protected tools to manage movies, screenings, and bookings.
@@ -60,10 +61,16 @@ once, in its own transaction. The demo seed
 [`database/seeds/001_demo_data.sql`](./database/seeds/001_demo_data.sql) runs
 after migration `004` on every setup; it is safe to rerun and does not duplicate
 sample movies, auditoriums, or screenings. Migration `005` runs after that seed
-so it can initialize featured-movie data.
+so it can initialize featured-movie data. Migration `006` adds movie release
+dates and 2027 Coming Soon examples. Migration `007` removes Sonic the Hedgehog
+4 from that sample list.
 
 To change the schema, add a new, consecutively numbered migration file rather
-than editing an already-applied migration. Run `npm run db:setup` to apply it.
+than editing an already-applied migration. From the `server` directory, run
+`npm run db:setup` to apply it.
+In the Staff movie form, set a future release date to put a movie in the Coming
+Soon tab; it moves to the Now Playing catalogue once that date arrives. Do not
+schedule screenings until showtimes should be bookable.
 
 ## Policies and configuration
 

@@ -102,7 +102,8 @@ export async function listMovies(req, res) {
   }
   const { rows } = await pool.query(
     `SELECT m.id, m.title, m.description, m.genre, m.duration_min, m.age_rating,
-            m.release_year,
+           m.release_year, to_char(m.release_date, 'YYYY-MM-DD') AS release_date,
+           COALESCE(m.release_date > CURRENT_DATE, false) AS is_coming_soon,
             m.poster_url, m.backdrop_url, m.trailer_url, m.is_featured, m.created_at,
             EXISTS (
               SELECT 1 FROM screenings s
@@ -119,7 +120,13 @@ export async function listMovies(req, res) {
 }
 
 export async function getMovie(req, res) {
-  const { rows } = await pool.query('SELECT * FROM movies WHERE id = $1', [parseId(req.params.id, 'Movie ID')]);
+  const { rows } = await pool.query(
+    `SELECT id, title, description, genre, duration_min, age_rating, release_year,
+            to_char(release_date, 'YYYY-MM-DD') AS release_date,
+            poster_url, backdrop_url, trailer_url, is_featured, created_at, updated_at
+     FROM movies WHERE id = $1`,
+    [parseId(req.params.id, 'Movie ID')]
+  );
   if (!rows[0]) throw httpError(404, 'Movie not found.');
   res.json(rows[0]);
 }

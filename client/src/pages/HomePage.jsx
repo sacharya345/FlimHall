@@ -34,6 +34,7 @@ const emptyMovie = {
   genre: '',
   duration_min: '',
   release_year: '',
+  release_date: '',
   age_rating: '',
   poster_url: ''
 };
@@ -53,6 +54,19 @@ function formatDate(value) {
     hour: 'numeric',
     minute: '2-digit'
   }).format(new Date(value));
+}
+
+function formatReleaseDate(value) {
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  }).format(new Date(`${value}T00:00:00`));
+}
+
+function isMovieComingSoon(movie) {
+  if (typeof movie.is_coming_soon === 'boolean') return movie.is_coming_soon;
+  return Boolean(movie.release_date && movie.release_date > new Date().toISOString().slice(0, 10));
 }
 
 function formatTimeUntilStart(startsAtIso, nowMs) {
@@ -282,8 +296,18 @@ function MovieCard({ movie, onSelect }) {
         </div>
         <p>
           {movie.release_year || 'Year unavailable'} <span aria-hidden="true">·</span> {movie.genre}{' '}
-          <span aria-hidden="true">·</span> {movie.duration_min} min
+          {!isMovieComingSoon(movie) && (
+            <>
+              <span aria-hidden="true">·</span> {movie.duration_min} min
+            </>
+          )}
         </p>
+        {movie.release_date && (
+          <p className="movie-release-date">
+            {isMovieComingSoon(movie) ? 'Coming ' : 'Released '}
+            {formatReleaseDate(movie.release_date)}
+          </p>
+        )}
         <button
           type="button"
           className="text-button"
@@ -310,6 +334,7 @@ export default function HomePage() {
   const [genres, setGenres] = useState(() => [...new Set(FALLBACK_MOVIES.map((m) => m.genre))]);
   const [search, setSearch] = useState('');
   const [genre, setGenre] = useState('');
+  const [catalogTab, setCatalogTab] = useState('now-playing');
   const [usingFallbackCatalog, setUsingFallbackCatalog] = useState(false);
 
   const [selectedMovie, setSelectedMovie] = useState(null);
@@ -1711,6 +1736,11 @@ export default function HomePage() {
   }
 
   const confirmedBookings = adminBookings.filter((b) => b.status === 'confirmed');
+  const comingSoonMovies = movies
+    .filter(isMovieComingSoon)
+    .sort((a, b) => a.release_date.localeCompare(b.release_date));
+  const nowShowingMovies = movies.filter((movie) => !isMovieComingSoon(movie));
+  const visibleCatalogMovies = catalogTab === 'coming-soon' ? comingSoonMovies : nowShowingMovies;
   const totalRevenueEur = confirmedBookings.reduce((sum, b) => sum + Number(b.total_price || 0), 0);
   const totalTicketsSold = confirmedBookings.reduce((sum, b) => sum + (b.seats?.length || 0), 0);
 
@@ -2003,6 +2033,8 @@ export default function HomePage() {
             catalogMovies={movies}
             onBookTickets={(movie) => selectMovie(movie)}
             onShowtimes={(movie) => selectMovie(movie)}
+            activeCatalogTab={catalogTab}
+            onCatalogTabChange={setCatalogTab}
           />
 
           {movieDetailsModal && (
@@ -2041,7 +2073,9 @@ export default function HomePage() {
                 <div className="featured-details-meta">
                   {movieDetailsModal.genre && <span>{movieDetailsModal.genre}</span>}
                   {movieDetailsModal.age_rating && <span>{movieDetailsModal.age_rating}</span>}
-                  {movieDetailsModal.duration_min && <span>{movieDetailsModal.duration_min} min</span>}
+                  {!isMovieComingSoon(movieDetailsModal) && movieDetailsModal.duration_min && (
+                    <span>{movieDetailsModal.duration_min} min</span>
+                  )}
                   {movieDetailsModal.release_year && <span>{movieDetailsModal.release_year}</span>}
                 </div>
                 <p className="featured-details-description">
@@ -2069,11 +2103,16 @@ export default function HomePage() {
           <section className="movie-section" id="movie-list">
             <div className="section-heading">
               <div>
-                <span className="section-kicker">NOW SHOWING</span>
-                <h2>Find your film.</h2>
+                <span className="section-kicker">
+                  {catalogTab === 'coming-soon' ? 'COMING SOON' : 'NOW SHOWING'}
+                </span>
+                <h2>{catalogTab === 'coming-soon' ? 'On the horizon.' : 'Find your film.'}</h2>
               </div>
               <span className="movie-count">
-                {movies.length} {movies.length === 1 ? 'movie' : 'movies'} to explore
+                {visibleCatalogMovies.length}{' '}
+                {catalogTab === 'coming-soon'
+                  ? visibleCatalogMovies.length === 1 ? 'upcoming movie' : 'upcoming movies'
+                  : visibleCatalogMovies.length === 1 ? 'movie to explore' : 'movies to explore'}
               </span>
             </div>
             <div className="filters">
@@ -2100,14 +2139,18 @@ export default function HomePage() {
             </div>
             {loadingMovies ? (
               <p className="empty-state">Loading movies…</p>
-            ) : movies.length ? (
+            ) : visibleCatalogMovies.length ? (
               <div className="movie-grid">
-                {movies.map((movie) => (
+                {visibleCatalogMovies.map((movie) => (
                   <MovieCard key={movie.id} movie={movie} onSelect={() => openMovieDetails(movie)} />
                 ))}
               </div>
             ) : (
-              <p className="empty-state">No movies match your search. Try another title or genre.</p>
+              <p className="empty-state">
+                {catalogTab === 'coming-soon'
+                  ? 'No upcoming releases match your search. Try another title or genre.'
+                  : 'No movies match your search. Try another title or genre.'}
+              </p>
             )}
           </section>
 
@@ -3221,6 +3264,21 @@ export default function HomePage() {
                         onChange={(event) => setMovieForm({ ...movieForm, release_year: event.target.value })}
                       />
                     </label>
+                    <label>
+                      Release date (optional — future dates appear in Coming Soon)
+                      <input
+                        type="date"
+                        value={movieForm.release_date || ''}
+                        onChange={(event) => {
+                          const releaseDate = event.target.value;
+                          setMovieForm({
+                            ...movieForm,
+                            release_date: releaseDate,
+                            release_year: releaseDate ? releaseDate.slice(0, 4) : movieForm.release_year
+                          });
+                        }}
+                      />
+                    </label>
                     <div className="form-row">
                       <label>
                         Age rating
@@ -3265,7 +3323,9 @@ export default function HomePage() {
                         <span>
                           <strong>{movie.title}</strong>
                           <small>
-                            {movie.release_year || 'Year unavailable'} · {movie.genre} · {movie.duration_min} min
+                            {movie.release_date
+                              ? `${isMovieComingSoon(movie) ? 'Coming' : 'Released'} ${formatReleaseDate(movie.release_date)}`
+                              : movie.release_year || 'Year unavailable'} · {movie.genre} · {movie.duration_min} min
                           </small>
                         </span>
                         <span className="row-actions">
@@ -3276,6 +3336,7 @@ export default function HomePage() {
                               setMovieForm({
                                 ...movie,
                                 duration_min: String(movie.duration_min),
+                                release_date: movie.release_date || '',
                                 poster_url: movie.poster_url || ''
                               });
                             }}
