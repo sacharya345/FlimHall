@@ -238,7 +238,7 @@ export async function createBooking(req, res) {
       await sendBookingConfirmation(responseBooking);
     } catch (error) {
       console.error(`Booking email failed for ${booking.booking_ref}:`, error);
-      emailStatus = process.env.SMTP_HOST ? 'failed' : 'not_configured';
+      emailStatus = process.env.BREVO_API_KEY || process.env.SMTP_HOST ? 'failed' : 'not_configured';
     }
     // Send administrator notification independently of customer email.
   // Send administrator notification independently of customer email.

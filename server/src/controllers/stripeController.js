@@ -3,7 +3,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Stripe from 'stripe';
 import pool from '../db.js';
-import { sendBookingConfirmation } from '../services/emailService.js';
+import {
+  sendBookingConfirmation,
+  sendBookingNotification
+} from '../services/emailService.js';
 import { httpError } from '../utils/httpError.js';
 import {
   STRIPE_LOG_FILE_PATH,
@@ -406,8 +409,15 @@ export async function verifyCheckoutSession(req, res) {
   let emailStatus = 'sent';
   try {
     await sendBookingConfirmation(responseBooking);
-  } catch {
-    emailStatus = process.env.SMTP_HOST ? 'failed' : 'not_configured';
+  } catch (error) {
+    console.error(`Booking email failed for ${responseBooking.booking_ref}:`, error);
+    emailStatus = process.env.BREVO_API_KEY || process.env.SMTP_HOST ? 'failed' : 'not_configured';
+  }
+
+  try {
+    await sendBookingNotification(responseBooking);
+  } catch (error) {
+    console.error(`Admin notification failed for ${responseBooking.booking_ref}:`, error);
   }
 
   return res.json({
