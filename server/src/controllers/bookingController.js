@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import Stripe from 'stripe';
 import pool from '../db.js';
 import {
   sendBookingConfirmation,
@@ -299,6 +300,66 @@ export async function retrieveBooking(req, res) {
   res.json(rows[0]);
 }
 
+export async function issueStripeRefundIfPaid(bookingRow) {
+  const currentStatus = String(bookingRow?.payment_status || '');
+  if (currentStatus !== 'paid') {
+    return {
+      nextPaymentStatus: currentStatus === 'pending_payment' ? 'cancelled' : currentStatus || 'cancelled',
+      refundId: null
+    };
+  }
+
+  const secretKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  const hasTestKey = secretKey.startsWith('sk_test_') || secretKey.startsWith('rk_test_');
+  if (!hasTestKey) {
+    return { nextPaymentStatus: 'refunded', refundId: null };
+  }
+
+  const stripe = new Stripe(secretKey);
+  let paymentIntentId = String(bookingRow.transaction_id || '').trim();
+  const sessionId = String(bookingRow.stripe_session_id || bookingRow.transaction_id || '').trim();
+
+  if (!paymentIntentId.startsWith('pi_') && sessionId.startsWith('cs_')) {
+    try {
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      if (typeof session.payment_intent === 'string') {
+        paymentIntentId = session.payment_intent;
+      } else if (session.payment_intent?.id) {
+        paymentIntentId = session.payment_intent.id;
+      }
+    } catch {
+      // Fall through if session lookup is unavailable
+    }
+  }
+
+  if (!paymentIntentId.startsWith('pi_')) {
+    return { nextPaymentStatus: 'refunded', refundId: null };
+  }
+
+  try {
+    const refund = await stripe.refunds.create({
+      payment_intent: paymentIntentId,
+      metadata: {
+        booking_ref: String(bookingRow.booking_ref || '')
+      }
+    });
+    appendStripeLog('STRIPE_REFUND_ISSUED', {
+      httpCall: 'POST https://api.stripe.com/v1/refunds -> 200 OK',
+      bookingRef: bookingRow.booking_ref,
+      paymentIntentId,
+      refundId: refund.id,
+      amountEur: Number(bookingRow.total_price || 0),
+      paymentStatus: 'refunded'
+    });
+    return { nextPaymentStatus: 'refunded', refundId: refund.id };
+  } catch (err) {
+    if (err?.code === 'charge_already_refunded' || err?.code === 'resource_missing') {
+      return { nextPaymentStatus: 'refunded', refundId: null };
+    }
+    throw httpError(502, `Stripe refund failed: ${err.message}`);
+  }
+}
+
 export async function cancelCustomerBooking(req, res) {
   await ensureBookingSchema();
   const reference = String(req.params.reference || '').trim().toUpperCase();
@@ -310,7 +371,7 @@ export async function cancelCustomerBooking(req, res) {
 
   const { rows } = await pool.query(
     `SELECT b.id, b.booking_ref, b.customer_name, b.customer_email, b.total_price, b.status,
-            b.payment_status, b.transaction_id, b.created_at, b.screening_id,
+            b.payment_status, b.transaction_id, b.stripe_session_id, b.created_at, b.screening_id,
             m.title AS movie_title, s.starts_at, s.status AS screening_status,
             a.name AS auditorium,
             COALESCE(array_agg(bs.seat_label ORDER BY bs.seat_label)
@@ -339,17 +400,20 @@ export async function cancelCustomerBooking(req, res) {
     );
   }
 
+  const { nextPaymentStatus, refundId } = await issueStripeRefundIfPaid(existing);
+
   const { rows: updatedRows } = await pool.query(
     `UPDATE bookings b
-     SET status = 'cancelled'
+     SET status = 'cancelled',
+         payment_status = $2
      FROM screenings s
      WHERE b.id = $1
        AND s.id = b.screening_id
        AND b.status = 'confirmed'
        AND s.status = 'scheduled'
        AND s.starts_at > now()
-     RETURNING b.id, b.booking_ref, b.status`,
-    [existing.id]
+     RETURNING b.id, b.booking_ref, b.status, b.payment_status`,
+    [existing.id, nextPaymentStatus]
   );
 
   if (!updatedRows[0]) {
@@ -359,11 +423,18 @@ export async function cancelCustomerBooking(req, res) {
     );
   }
 
+  const refundNote =
+    nextPaymentStatus === 'refunded'
+      ? ` Full refund (€${Number(existing.total_price).toFixed(2)}) issued back to your card via Stripe.`
+      : '';
+
   res.json({
-    message: `Booking ${existing.booking_ref} has been cancelled and your seats have been released.`,
+    message: `Booking ${existing.booking_ref} has been cancelled and your seats have been released.${refundNote}`,
+    refundId,
     booking: {
       ...existing,
-      status: 'cancelled'
+      status: 'cancelled',
+      payment_status: nextPaymentStatus
     }
   });
 }

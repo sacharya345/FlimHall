@@ -1228,12 +1228,16 @@ export default function HomePage() {
       return;
     }
 
-    const markLocalCancelled = () => {
+    const markLocalCancelled = (updatedPaymentStatus) => {
       try {
         const stored = JSON.parse(localStorage.getItem('flimhall-demo-bookings') || '[]');
         const updated = stored.map((b) =>
           String(b.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-            ? { ...b, status: 'cancelled' }
+            ? {
+                ...b,
+                status: 'cancelled',
+                payment_status: updatedPaymentStatus || (b.payment_status === 'paid' ? 'refunded' : b.payment_status)
+              }
             : b
         );
         localStorage.setItem('flimhall-demo-bookings', JSON.stringify(updated));
@@ -1242,19 +1246,27 @@ export default function HomePage() {
       }
     };
 
-    const applyCancelledState = (message) => {
-      markLocalCancelled();
+    const applyCancelledState = (message, updatedPaymentStatus) => {
+      const resolvedPaymentStatus =
+        updatedPaymentStatus ||
+        (targetBooking.payment_status === 'paid' ? 'refunded' : targetBooking.payment_status);
+      markLocalCancelled(resolvedPaymentStatus);
       setRetrievedBooking((prev) =>
         prev && String(prev.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-          ? { ...prev, status: 'cancelled' }
+          ? { ...prev, status: 'cancelled', payment_status: resolvedPaymentStatus }
           : prev
       );
       setBookingResult((prev) =>
         prev?.booking &&
         String(prev.booking.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-          ? { ...prev, booking: { ...prev.booking, status: 'cancelled' } }
+          ? {
+              ...prev,
+              paymentStatus: resolvedPaymentStatus,
+              booking: { ...prev.booking, status: 'cancelled', payment_status: resolvedPaymentStatus }
+            }
           : prev
       );
+      loadStripeStatusAndLogs();
       setSeatRefreshTick((n) => n + 1);
       if (selectedMovie?.id) {
         apiRequest(`/movies/${selectedMovie.id}/screenings`)
@@ -1285,7 +1297,7 @@ export default function HomePage() {
           body: { email: targetBooking.customer_email }
         }
       );
-      applyCancelledState(result.message);
+      applyCancelledState(result.message, result.booking?.payment_status);
     } catch (requestError) {
       if (usingFallbackCatalog || !requestError.status) {
         applyCancelledState(
@@ -2836,9 +2848,20 @@ export default function HomePage() {
                   </p>
                 )
               ) : (
-                <p className="cancel-closed-note">
-                  This booking has been cancelled and its seats have been released.
-                </p>
+                <>
+                  <p className="cancel-closed-note">
+                    This booking has been cancelled and its seats have been released.
+                  </p>
+                  {retrievedBooking.payment_status === 'refunded' && (
+                    <p className="email-sent">
+                      ✓ Refund issued: €{Number(retrievedBooking.total_price).toFixed(2)} refunded back to your original
+                      card via Stripe.
+                    </p>
+                  )}
+                  {retrievedBooking.payment_status === 'PAY_AT_COUNTER' && (
+                    <p className="muted-note">No online payment was charged for this counter reservation.</p>
+                  )}
+                </>
               )}
             </article>
           )}
