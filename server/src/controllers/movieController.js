@@ -139,14 +139,14 @@ export async function listGenres(req, res) {
   res.json(rows.map((row) => row.genre));
 }
 
-export async function listScreenings(req, res) {
-  await expireUnpaidCounterReservations();
-  const date = String(req.query.date || '');
-  const parsedDate = date ? new Date(`${date}T00:00:00.000Z`) : null;
-  if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)
-    || !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date)) {
-    throw httpError(400, 'Date must use YYYY-MM-DD format.');
-  }
+const DEFAULT_RIO_SLOTS = [
+  { name: 'Oulu — Auditorium 1 (100 seats)', rows: 10, cols: 10, time: '11:00' },
+  { name: 'Oulu — Auditorium 2 (200 seats)', rows: 20, cols: 10, time: '15:30' },
+  { name: 'Tampere — Auditorium 1 (100 seats)', rows: 10, cols: 10, time: '11:00' },
+  { name: 'Tampere — Auditorium 2 (200 seats)', rows: 20, cols: 10, time: '15:30' }
+];
+
+async function queryUpcomingScreenings(movieId, date) {
   const { rows } = await pool.query(
     `SELECT s.id, s.starts_at, s.base_price, s.status, a.name AS auditorium,
             m.duration_min,
@@ -166,9 +166,94 @@ export async function listScreenings(req, res) {
      WHERE s.movie_id = $1 AND s.status = 'scheduled' AND s.starts_at > now()
        AND ((s.starts_at AT TIME ZONE 'Europe/Helsinki')::time BETWEEN TIME '11:00' AND TIME '22:00')
        AND ($2 = '' OR s.starts_at::date = $2::date)
-     ORDER BY s.starts_at`,
-    [parseId(req.params.id, 'Movie ID'), date]
+     ORDER BY s.starts_at, s.id`,
+    [movieId, date]
   );
+  return rows;
+}
+
+async function ensureUpcomingScreeningsForMovie(movieId) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: movieRows } = await client.query(
+      `SELECT id, COALESCE(release_date > CURRENT_DATE, false) AS is_coming_soon
+       FROM movies
+       WHERE id = $1
+       FOR UPDATE`,
+      [movieId]
+    );
+    if (!movieRows[0] || movieRows[0].is_coming_soon) {
+      await client.query('COMMIT');
+      return;
+    }
+
+    const { rows: countRows } = await client.query(
+      `SELECT count(*)::int AS cnt
+       FROM screenings s
+       WHERE s.movie_id = $1
+         AND s.status = 'scheduled'
+         AND s.starts_at > now()
+         AND ((s.starts_at AT TIME ZONE 'Europe/Helsinki')::time BETWEEN TIME '11:00' AND TIME '22:00')`,
+      [movieId]
+    );
+    if (countRows[0]?.cnt > 0) {
+      await client.query('COMMIT');
+      return;
+    }
+
+    for (const slot of DEFAULT_RIO_SLOTS) {
+      const { rows: audRows } = await client.query(
+        `INSERT INTO auditoriums (name, seat_rows, seat_columns)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (name) DO UPDATE SET
+           seat_rows = auditoriums.seat_rows
+         RETURNING id`,
+        [slot.name, slot.rows, slot.cols]
+      );
+      const auditoriumId = audRows[0].id;
+
+      await client.query(
+        `INSERT INTO screenings (movie_id, auditorium_id, starts_at, base_price, status)
+         VALUES (
+           $1,
+           $2,
+           CASE
+             WHEN (((now() AT TIME ZONE 'Europe/Helsinki')::date + $3::time) AT TIME ZONE 'Europe/Helsinki') > now() + interval '15 minutes'
+             THEN (((now() AT TIME ZONE 'Europe/Helsinki')::date + $3::time) AT TIME ZONE 'Europe/Helsinki')
+             ELSE ((((now() AT TIME ZONE 'Europe/Helsinki')::date + 1) + $3::time) AT TIME ZONE 'Europe/Helsinki')
+           END,
+           14.00,
+           'scheduled'
+         )`,
+        [movieId, auditoriumId, slot.time]
+      );
+    }
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error(`Failed to auto-provision upcoming screenings for movie ${movieId}:`, err);
+  } finally {
+    client.release();
+  }
+}
+
+export async function listScreenings(req, res) {
+  await expireUnpaidCounterReservations();
+  const movieId = parseId(req.params.id, 'Movie ID');
+  const date = String(req.query.date || '');
+  const parsedDate = date ? new Date(`${date}T00:00:00.000Z`) : null;
+  if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date)) {
+    throw httpError(400, 'Date must use YYYY-MM-DD format.');
+  }
+
+  let rows = await queryUpcomingScreenings(movieId, date);
+  if (rows.length === 0 && !date) {
+    await ensureUpcomingScreeningsForMovie(movieId);
+    rows = await queryUpcomingScreenings(movieId, date);
+  }
   res.json(rows);
 }
 

@@ -162,6 +162,7 @@ function buildFallbackScreenings(movieId) {
   return [
     {
       id: movieId * 100 + 1,
+      isFallback: true,
       movie_id: movieId,
       starts_at: nextShowtimeAtHour(11, 0),
       base_price: 14.0,
@@ -171,6 +172,7 @@ function buildFallbackScreenings(movieId) {
     },
     {
       id: movieId * 100 + 2,
+      isFallback: true,
       movie_id: movieId,
       starts_at: nextShowtimeAtHour(15, 30),
       base_price: 14.0,
@@ -180,6 +182,7 @@ function buildFallbackScreenings(movieId) {
     },
     {
       id: movieId * 100 + 3,
+      isFallback: true,
       movie_id: movieId,
       starts_at: nextShowtimeAtHour(11, 0),
       base_price: 14.0,
@@ -189,6 +192,7 @@ function buildFallbackScreenings(movieId) {
     },
     {
       id: movieId * 100 + 4,
+      isFallback: true,
       movie_id: movieId,
       starts_at: nextShowtimeAtHour(15, 30),
       base_price: 14.0,
@@ -456,6 +460,7 @@ export default function HomePage() {
   const movieRequestId = useRef(0);
   const selectedMovieId = selectedMovie?.id;
   const selectedScreeningId = selectedScreening?.id;
+  const isSelectedScreeningFallback = Boolean(selectedScreening?.isFallback);
 
   useEffect(() => {
     if (!error) return undefined;
@@ -672,7 +677,7 @@ export default function HomePage() {
   }, [staffToken, loadAdminData]);
 
   useEffect(() => {
-    if (!selectedScreeningId || usingFallbackCatalog) return undefined;
+    if (!selectedScreeningId || isSelectedScreeningFallback || usingFallbackCatalog) return undefined;
     let active = true;
     apiRequest(`/screenings/${selectedScreeningId}/seats`)
       .then((result) => {
@@ -682,7 +687,7 @@ export default function HomePage() {
     return () => {
       active = false;
     };
-  }, [selectedScreeningId, usingFallbackCatalog, seatRefreshTick]);
+  }, [selectedScreeningId, isSelectedScreeningFallback, usingFallbackCatalog, seatRefreshTick]);
 
   useEffect(() => {
     if (selectedMovieId) {
@@ -737,10 +742,18 @@ export default function HomePage() {
           ...scr,
           auditorium: normalizeAuditoriumName(scr.auditorium, idx)
         }));
+        const preferredScreening =
+          locationFilter === 'tampere'
+            ? enrichedSchedule.find((s) => String(s.auditorium).toLowerCase().includes('tampere')) ||
+              enrichedSchedule[0]
+            : locationFilter === 'oulu'
+              ? enrichedSchedule.find((s) => String(s.auditorium).toLowerCase().includes('oulu')) ||
+                enrichedSchedule[0]
+              : enrichedSchedule[0];
         setScreenings(enrichedSchedule);
-        setSelectedScreening(enrichedSchedule[0]);
+        setSelectedScreening(preferredScreening);
         setSeatData(
-          buildFallbackSeats(enrichedSchedule[0], { includeLocalBookings: true, referenceTimeMs: Date.now() })
+          buildFallbackSeats(preferredScreening, { includeLocalBookings: true, referenceTimeMs: Date.now() })
         );
         setSeatRefreshTick((n) => n + 1);
       }

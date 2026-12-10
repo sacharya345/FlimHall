@@ -77,7 +77,7 @@ export async function resolveOrCreateScreening(client, { screeningId, movieInput
   const movie = movieRows[0];
   const auditoriumName = String(screeningInput?.auditorium || 'Oulu — Auditorium 1 (100 seats)').trim();
   const is200 = auditoriumName.includes('200') || auditoriumName.includes('Auditorium 2') || auditoriumName.includes('Screen 2');
-  const seatRows = is200 ? 21 : 10;
+  const seatRows = is200 ? 20 : 10;
   const seatCols = 10;
   const { rows: audRows } = await client.query(
     `INSERT INTO auditoriums (name, seat_rows, seat_columns)
