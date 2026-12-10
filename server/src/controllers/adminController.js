@@ -1,11 +1,7 @@
 import pool from '../db.js';
 import { httpError, parseId } from '../utils/httpError.js';
 import { hashPassword } from '../utils/passwords.js';
-<<<<<<< Updated upstream
-import { ensureBookingSchema, issueStripeRefundIfPaid } from './bookingController.js';
-=======
 import { cancelBooking as cancelBookingLifecycle } from '../services/bookingCancellation.js';
->>>>>>> Stashed changes
 
 export function validateMovie(input) {
   input = input && typeof input === 'object' ? input : {};
@@ -256,34 +252,6 @@ export async function listBookings(req, res) {
 }
 
 export async function cancelBooking(req, res) {
-<<<<<<< Updated upstream
-  await ensureBookingSchema();
-  const bookingId = parseId(req.params.id, 'Booking ID');
-  const { rows: foundRows } = await pool.query(
-    `SELECT b.id, b.booking_ref, b.total_price, b.status, b.payment_status,
-            b.transaction_id, b.stripe_session_id, s.starts_at, s.status AS screening_status
-     FROM bookings b
-     JOIN screenings s ON s.id = b.screening_id
-     WHERE b.id = $1`,
-    [bookingId]
-  );
-  const target = foundRows[0];
-  if (
-    !target ||
-    target.status !== 'confirmed' ||
-    target.screening_status !== 'scheduled' ||
-    new Date(target.starts_at).getTime() <= Date.now() + 2 * 3600_000
-  ) {
-    throw httpError(409, 'Booking is not eligible for cancellation. Cancellations close two hours before showtime.');
-  }
-
-  const { nextPaymentStatus } = await issueStripeRefundIfPaid(target);
-
-  const { rows } = await pool.query(
-    `UPDATE bookings b
-     SET status = 'cancelled',
-         payment_status = $2
-=======
   const result = await cancelBookingLifecycle({
     bookingId: parseId(req.params.id, 'Booking ID')
   });
@@ -294,22 +262,10 @@ export async function markCounterBookingPaid(req, res) {
   const { rows } = await pool.query(
     `UPDATE bookings b
      SET payment_status = 'paid_at_counter', counter_paid_at = now()
->>>>>>> Stashed changes
      FROM screenings s
      WHERE b.id = $1 AND s.id = b.screening_id
        AND b.status = 'confirmed' AND b.payment_status = 'PAY_AT_COUNTER'
        AND s.status = 'scheduled' AND s.starts_at > now() + interval '2 hours'
-<<<<<<< Updated upstream
-     RETURNING b.booking_ref, b.payment_status`,
-    [bookingId, nextPaymentStatus]
-  );
-  if (!rows[0]) throw httpError(409, 'Booking is not eligible for cancellation. Cancellations close two hours before showtime.');
-  const refundMsg =
-    rows[0].payment_status === 'refunded'
-      ? ` Stripe refund (€${Number(target.total_price).toFixed(2)}) issued.`
-      : '';
-  res.json({ message: `Booking ${rows[0].booking_ref} cancelled.${refundMsg}` });
-=======
      RETURNING b.id, b.payment_status, b.counter_paid_at`,
     [parseId(req.params.id, 'Booking ID')]
   );
@@ -332,7 +288,6 @@ export async function markCounterRefundComplete(req, res) {
     throw httpError(409, 'This booking does not have a pending counter refund.');
   }
   res.json({ booking: rows[0], message: 'Counter refund marked as completed.' });
->>>>>>> Stashed changes
 }
 
 export async function listStaffAccounts(req, res) {

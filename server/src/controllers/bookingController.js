@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import Stripe from 'stripe';
 import pool from '../db.js';
 import {
   sendBookingConfirmation,
@@ -254,20 +253,14 @@ export async function createBooking(req, res) {
       emailStatus = process.env.BREVO_API_KEY || process.env.SMTP_HOST ? 'failed' : 'not_configured';
     }
     // Send administrator notification independently of customer email.
-  // Send administrator notification independently of customer email.
-try {
-  console.log('Sending administrator notification...');
-  console.log('Admin recipient:', process.env.BOOKING_ALERT_EMAIL);
-
-  await sendBookingNotification(responseBooking);
-
-  console.log('Admin notification sent successfully');
-} catch (error) {
-  console.error(
-    `Admin notification failed for ${booking.booking_ref}:`,
-    error
-  );
-}
+    try {
+      console.log('Sending administrator notification...');
+      console.log('Admin recipient:', process.env.BOOKING_ALERT_EMAIL);
+      await sendBookingNotification(responseBooking);
+      console.log('Admin notification sent successfully');
+    } catch (error) {
+      console.error(`Admin notification failed for ${booking.booking_ref}:`, error);
+    }
 
     return res.status(201).json({
       booking: responseBooking,
@@ -313,66 +306,6 @@ export async function retrieveBooking(req, res) {
   res.json(rows[0]);
 }
 
-export async function issueStripeRefundIfPaid(bookingRow) {
-  const currentStatus = String(bookingRow?.payment_status || '');
-  if (currentStatus !== 'paid') {
-    return {
-      nextPaymentStatus: currentStatus === 'pending_payment' ? 'cancelled' : currentStatus || 'cancelled',
-      refundId: null
-    };
-  }
-
-  const secretKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
-  const hasTestKey = secretKey.startsWith('sk_test_') || secretKey.startsWith('rk_test_');
-  if (!hasTestKey) {
-    return { nextPaymentStatus: 'refunded', refundId: null };
-  }
-
-  const stripe = new Stripe(secretKey);
-  let paymentIntentId = String(bookingRow.transaction_id || '').trim();
-  const sessionId = String(bookingRow.stripe_session_id || bookingRow.transaction_id || '').trim();
-
-  if (!paymentIntentId.startsWith('pi_') && sessionId.startsWith('cs_')) {
-    try {
-      const session = await stripe.checkout.sessions.retrieve(sessionId);
-      if (typeof session.payment_intent === 'string') {
-        paymentIntentId = session.payment_intent;
-      } else if (session.payment_intent?.id) {
-        paymentIntentId = session.payment_intent.id;
-      }
-    } catch {
-      // Fall through if session lookup is unavailable
-    }
-  }
-
-  if (!paymentIntentId.startsWith('pi_')) {
-    return { nextPaymentStatus: 'refunded', refundId: null };
-  }
-
-  try {
-    const refund = await stripe.refunds.create({
-      payment_intent: paymentIntentId,
-      metadata: {
-        booking_ref: String(bookingRow.booking_ref || '')
-      }
-    });
-    appendStripeLog('STRIPE_REFUND_ISSUED', {
-      httpCall: 'POST https://api.stripe.com/v1/refunds -> 200 OK',
-      bookingRef: bookingRow.booking_ref,
-      paymentIntentId,
-      refundId: refund.id,
-      amountEur: Number(bookingRow.total_price || 0),
-      paymentStatus: 'refunded'
-    });
-    return { nextPaymentStatus: 'refunded', refundId: refund.id };
-  } catch (err) {
-    if (err?.code === 'charge_already_refunded' || err?.code === 'resource_missing') {
-      return { nextPaymentStatus: 'refunded', refundId: null };
-    }
-    throw httpError(502, `Stripe refund failed: ${err.message}`);
-  }
-}
-
 export async function cancelCustomerBooking(req, res) {
   await ensureBookingSchema();
   const reference = String(req.params.reference || '').trim().toUpperCase();
@@ -382,77 +315,6 @@ export async function cancelCustomerBooking(req, res) {
     throw httpError(400, 'Booking reference and email address are required to cancel a booking.');
   }
 
-<<<<<<< Updated upstream
-  const { rows } = await pool.query(
-    `SELECT b.id, b.booking_ref, b.customer_name, b.customer_email, b.total_price, b.status,
-            b.payment_status, b.transaction_id, b.stripe_session_id, b.created_at, b.screening_id,
-            m.title AS movie_title, s.starts_at, s.status AS screening_status,
-            a.name AS auditorium,
-            COALESCE(array_agg(bs.seat_label ORDER BY bs.seat_label)
-              FILTER (WHERE bs.seat_label IS NOT NULL), '{}') AS seats
-     FROM bookings b
-     JOIN screenings s ON s.id = b.screening_id
-     JOIN movies m ON m.id = s.movie_id
-     JOIN auditoriums a ON a.id = s.auditorium_id
-     LEFT JOIN booking_seats bs ON bs.booking_id = b.id
-     WHERE b.booking_ref = $1 AND lower(b.customer_email) = $2
-     GROUP BY b.id, m.title, s.starts_at, s.status, a.name`,
-    [reference, email]
-  );
-
-  const existing = rows[0];
-  if (!existing) {
-    throw httpError(404, 'No booking matched that reference and email.');
-  }
-  if (existing.status !== 'confirmed') {
-    throw httpError(409, 'This booking has already been cancelled.');
-  }
-  if (existing.screening_status !== 'scheduled' || new Date(existing.starts_at) <= new Date()) {
-    throw httpError(
-      409,
-      'This booking can no longer be cancelled because the movie screening has already started.'
-    );
-  }
-
-  const { nextPaymentStatus, refundId } = await issueStripeRefundIfPaid(existing);
-
-  const { rows: updatedRows } = await pool.query(
-    `UPDATE bookings b
-     SET status = 'cancelled',
-         payment_status = $2
-     FROM screenings s
-     WHERE b.id = $1
-       AND s.id = b.screening_id
-       AND b.status = 'confirmed'
-       AND s.status = 'scheduled'
-       AND s.starts_at > now()
-     RETURNING b.id, b.booking_ref, b.status, b.payment_status`,
-    [existing.id, nextPaymentStatus]
-  );
-
-  if (!updatedRows[0]) {
-    throw httpError(
-      409,
-      'This booking can no longer be cancelled because the movie screening has already started.'
-    );
-  }
-
-  const refundNote =
-    nextPaymentStatus === 'refunded'
-      ? ` Full refund (€${Number(existing.total_price).toFixed(2)}) issued back to your card via Stripe.`
-      : '';
-
-  res.json({
-    message: `Booking ${existing.booking_ref} has been cancelled and your seats have been released.${refundNote}`,
-    refundId,
-    booking: {
-      ...existing,
-      status: 'cancelled',
-      payment_status: nextPaymentStatus
-    }
-  });
-=======
   const result = await cancelBooking({ bookingRef: reference, email });
   res.status(result.statusCode).json(result);
->>>>>>> Stashed changes
 }
