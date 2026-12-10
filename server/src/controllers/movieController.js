@@ -1,5 +1,6 @@
 import pool from '../db.js';
 import { httpError, parseId } from '../utils/httpError.js';
+import { expireUnpaidCounterReservations } from '../services/counterReservations.js';
 
 let featuredColumnsEnsured = false;
 
@@ -139,6 +140,7 @@ export async function listGenres(req, res) {
 }
 
 export async function listScreenings(req, res) {
+  await expireUnpaidCounterReservations();
   const date = String(req.query.date || '');
   const parsedDate = date ? new Date(`${date}T00:00:00.000Z`) : null;
   if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -171,6 +173,7 @@ export async function listScreenings(req, res) {
 }
 
 export async function getSeats(req, res) {
+  await expireUnpaidCounterReservations();
   const screeningId = parseId(req.params.id, 'Screening ID');
   const { rows } = await pool.query(
     `SELECT s.id, s.status, s.starts_at, s.base_price,

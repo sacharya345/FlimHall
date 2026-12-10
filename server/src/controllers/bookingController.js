@@ -7,6 +7,8 @@ import {
 } from '../services/emailService.js';
 import { appendStripeLog } from '../utils/stripeLogger.js';
 import { httpError } from '../utils/httpError.js';
+import { expireUnpaidCounterReservations } from '../services/counterReservations.js';
+import { cancelBooking } from '../services/bookingCancellation.js';
 let bookingSchemaEnsured = false;
 export async function ensureBookingSchema() {
   if (bookingSchemaEnsured) return;
@@ -133,13 +135,18 @@ export async function resolveOrCreateScreening(client, { screeningId, movieInput
 export async function createBooking(req, res) {
   await ensureBookingSchema();
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  const customerName = String(body.name || '').trim();
-  const customerEmail = String(body.email || '').trim().toLowerCase();
+  const paymentStatus = String(body.paymentStatus || '').trim();
+  if (paymentStatus !== 'PAY_AT_COUNTER') {
+    throw httpError(400, 'Online bookings must be created and paid through Stripe Checkout.');
+  }
+  if (!req.customer?.sub || req.customer.role !== 'customer') {
+    throw httpError(401, 'Sign in to a customer account before reserving seats for counter payment.');
+  }
+  const customerName = String(req.customer.name || '').trim();
+  const customerEmail = String(req.customer.email || '').trim().toLowerCase();
   const screeningId = Number(body.screeningId);
   const seats = [...new Set((Array.isArray(body.seats) ? body.seats : [])
     .map((seat) => String(seat).trim().toUpperCase()))];
-  const paymentStatus = String(body.paymentStatus || 'paid').trim();
-  const transactionId = body.transactionId ? String(body.transactionId).trim() : null;
   const customTotalPrice = Number(body.totalPrice);
   if (!customerName || customerName.length > 120 || customerEmail.length > 254
     || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
@@ -166,8 +173,12 @@ export async function createBooking(req, res) {
       movieInput: body.movie,
       screeningInput: body.screening
     });
+    await expireUnpaidCounterReservations(client);
     if (!screening || screening.status !== 'scheduled' || new Date(screening.starts_at) <= new Date()) {
       throw httpError(409, 'This screening is no longer available.');
+    }
+    if (new Date(screening.starts_at).getTime() <= Date.now() + 2 * 60 * 60 * 1000) {
+      throw httpError(409, 'Counter reservations close two hours before showtime.');
     }
     const maxRowIndex = Math.max(Number(screening.seat_rows) || 10, 21);
     const maxColIndex = Math.max(Number(screening.seat_columns) || 10, 12);
@@ -200,11 +211,14 @@ export async function createBooking(req, res) {
     const unitSeatPrice = (Number(totalPrice) / seats.length).toFixed(2);
     const bookingRef = createBookingReference();
     const { rows: bookingRows } = await client.query(
-      `INSERT INTO bookings (booking_ref, customer_name, customer_email, screening_id, total_price, payment_status, transaction_id)
+      `INSERT INTO bookings (
+         booking_ref, customer_name, customer_email, screening_id, total_price,
+         payment_status, customer_id
+       )
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id, booking_ref, customer_name, customer_email,
                  screening_id, total_price, status, payment_status, transaction_id, created_at`,
-      [bookingRef, customerName, customerEmail, screening.id, totalPrice, paymentStatus, transactionId]
+      [bookingRef, customerName, customerEmail, screening.id, totalPrice, paymentStatus, req.customer.sub]
     );
     booking = bookingRows[0];
     for (const seat of seats) {
@@ -224,14 +238,13 @@ export async function createBooking(req, res) {
       total_price: Number(booking.total_price)
     };
     appendStripeLog('BOOKING_RECORDED', {
-      source: paymentStatus === 'PAY_AT_COUNTER' ? 'counter_reservation' : 'sandbox_checkout',
+      source: 'counter_reservation',
       bookingRef: booking.booking_ref,
       customerEmail,
       movieTitle: screening.movie_title,
       seats,
       amountEur: Number(booking.total_price),
-      paymentStatus,
-      transactionId
+      paymentStatus
     });
     let emailStatus = 'sent';
     try {
@@ -283,7 +296,7 @@ export async function retrieveBooking(req, res) {
   if (!email) throw httpError(400, 'The booking email address is required for verification.');
   const { rows } = await pool.query(
     `SELECT b.booking_ref, b.customer_name, b.customer_email, b.total_price, b.status,
-            b.payment_status, b.transaction_id,
+            b.payment_status, b.refund_status,
             b.created_at, m.title AS movie_title, s.starts_at, a.name AS auditorium,
             COALESCE(array_agg(bs.seat_label ORDER BY bs.seat_label)
               FILTER (WHERE bs.seat_label IS NOT NULL), '{}') AS seats
@@ -369,6 +382,7 @@ export async function cancelCustomerBooking(req, res) {
     throw httpError(400, 'Booking reference and email address are required to cancel a booking.');
   }
 
+<<<<<<< Updated upstream
   const { rows } = await pool.query(
     `SELECT b.id, b.booking_ref, b.customer_name, b.customer_email, b.total_price, b.status,
             b.payment_status, b.transaction_id, b.stripe_session_id, b.created_at, b.screening_id,
@@ -437,4 +451,8 @@ export async function cancelCustomerBooking(req, res) {
       payment_status: nextPaymentStatus
     }
   });
+=======
+  const result = await cancelBooking({ bookingRef: reference, email });
+  res.status(result.statusCode).json(result);
+>>>>>>> Stashed changes
 }

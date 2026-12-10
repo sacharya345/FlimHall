@@ -17,7 +17,7 @@ erDiagram
         text name
         text location
         text password_hash
-        text role
+        text role "customer, staff, admin"
         timestamptz created_at
     }
 
@@ -60,11 +60,15 @@ erDiagram
         text booking_ref UK
         text customer_name
         text customer_email
+        bigint customer_id FK
         bigint screening_id FK
         numeric total_price
         text status
         text payment_status
         text transaction_id
+        timestamptz counter_paid_at
+        text refund_status
+        text refund_id
         timestamptz created_at
     }
 
@@ -79,6 +83,7 @@ erDiagram
     MOVIES ||--o{ SCREENINGS : has
     AUDITORIUMS ||--o{ SCREENINGS : hosts
     SCREENINGS ||--o{ BOOKINGS : receives
+    USERS ||--o{ BOOKINGS : owns
     BOOKINGS ||--o{ BOOKING_SEATS : contains
     SCREENINGS ||--o{ BOOKING_SEATS : allocates
 ```
@@ -116,6 +121,7 @@ erDiagram
 - `database/migrations/005_featured_movies.sql` — Adds featured-movie fields and initializes featured titles.
 - `database/migrations/006_coming_soon_movies.sql` — Adds release dates and seeds four 2027 Coming Soon movies.
 - `database/migrations/007_remove_sonic_from_coming_soon.sql` — Removes Sonic the Hedgehog 4 from the Coming Soon examples.
+- `database/migrations/008_booking_payment_lifecycle.sql` — Links customer accounts to counter reservations and tracks payment/refund state.
 - `database/seeds/001_demo_data.sql` — Idempotently inserts sample movies, auditoriums, and screenings.
 - Applied migration filenames and timestamps are stored in `schema_migrations`.
 

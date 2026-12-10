@@ -66,6 +66,9 @@ export async function customerAuth(req, res) {
   const existing = existingRows[0];
 
   if (existing) {
+    if (existing.role !== 'customer') {
+      throw httpError(409, 'This email address is already registered for a staff account.');
+    }
     const valid = await verifyPassword(password, existing.password_hash);
     if (!valid) {
       throw httpError(401, 'Email or password is incorrect for this account.');
@@ -76,6 +79,7 @@ export async function customerAuth(req, res) {
     }
     return res.json({
       isNewAccount: false,
+      token: createToken({ ...existing, name: updatedName }),
       account: {
         id: existing.id,
         name: updatedName,
@@ -96,6 +100,7 @@ export async function customerAuth(req, res) {
 
   return res.status(201).json({
     isNewAccount: true,
+    token: createToken(createdRows[0]),
     account: createdRows[0]
   });
 }

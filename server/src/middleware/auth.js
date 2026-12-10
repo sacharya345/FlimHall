@@ -19,6 +19,7 @@ export function createToken(user) {
   const payload = Buffer.from(JSON.stringify({
     sub: user.id,
     email: user.email,
+    name: user.name || '',
     role: user.role,
     iat: now,
     exp: now + TOKEN_LIFETIME_SECONDS
@@ -27,9 +28,9 @@ export function createToken(user) {
   return `${body}.${sign(body)}`;
 }
 
-export function requireStaff(req, res, next) {
+function authenticate(req, res, next, roles, principal, requiredMessage) {
   const token = req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
-  if (!token) return res.status(401).json({ message: 'Staff login is required.' });
+  if (!token) return res.status(401).json({ message: requiredMessage });
 
   try {
     const [version, payload, signature, extra] = token.split('.');
@@ -42,16 +43,24 @@ export function requireStaff(req, res, next) {
     }
 
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!claims.sub || !['staff', 'admin'].includes(claims.role) || claims.exp <= Date.now() / 1000) {
-      return res.status(401).json({ message: 'Your staff session has expired.' });
+    if (!claims.sub || !roles.includes(claims.role) || claims.exp <= Date.now() / 1000) {
+      return res.status(401).json({ message: 'Your session has expired or does not have the required role.' });
     }
 
-    req.staff = claims;
+    req[principal] = claims;
     return next();
   } catch (error) {
     if (error.message.includes('JWT_SECRET')) return next(error);
-    return res.status(401).json({ message: 'Your staff session is invalid.' });
+    return res.status(401).json({ message: 'Your session is invalid.' });
   }
+}
+
+export function requireStaff(req, res, next) {
+  return authenticate(req, res, next, ['staff', 'admin'], 'staff', 'Staff login is required.');
+}
+
+export function requireCustomer(req, res, next) {
+  return authenticate(req, res, next, ['customer'], 'customer', 'Customer login is required.');
 }
 
 export function requireAdmin(req, res, next) {

@@ -11,6 +11,8 @@ frontend, an Express API, and PostgreSQL persistence.
 - Retrieve a booking using its reference and booking email.
 - Staff sign-in and protected tools to manage movies, screenings, and bookings.
 - Cancel eligible bookings (at least two hours before showtime).
+- Require a verified customer account to reserve seats for payment at the counter.
+- Expire unpaid counter reservations two hours before showtime; Stripe-paid bookings cancelled within the cancellation window are automatically refunded.
 - Send confirmation emails when SMTP is configured.
 
 ## Requirements
@@ -64,6 +66,8 @@ sample movies, auditoriums, or screenings. Migration `005` runs after that seed
 so it can initialize featured-movie data. Migration `006` adds movie release
 dates and 2027 Coming Soon examples. Migration `007` removes Sonic the Hedgehog
 4 from that sample list.
+Migration `008` links account reservations to customers and records counter
+payments and refund status.
 
 To change the schema, add a new, consecutively numbered migration file rather
 than editing an already-applied migration. From the `server` directory, run
@@ -78,6 +82,14 @@ schedule screenings until showtimes should be bookable.
   booking details.
 - Booking cancellation is available to staff until two hours before the
   screening.
+- Customer cancellation of a Stripe-paid booking issues a full Stripe refund.
+  Cancellation must be at least two hours before showtime. Counter payments
+  are recorded by staff and any counter refund is handled manually by staff.
+- Configure `STRIPE_WEBHOOK_SECRET` for signed Stripe refund updates; a refund
+  still processing will keep its booking active and seats held until Stripe
+  confirms completion.
+- Stripe is restricted to test mode in this application; refunds are test
+  refunds until a production payment configuration is deliberately introduced.
 - A screening cannot be cancelled if it has confirmed bookings.
 - A screening with confirmed bookings cannot be edited.
 - A movie with screening history cannot be deleted; edit it or cancel its

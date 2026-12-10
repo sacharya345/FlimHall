@@ -83,6 +83,13 @@ function formatTimeUntilStart(startsAtIso, nowMs) {
   return parts.join(' ');
 }
 
+function getCancellationCutoff(startsAtIso) {
+  const startsAtMs = new Date(startsAtIso).getTime();
+  return Number.isFinite(startsAtMs)
+    ? new Date(startsAtMs - 2 * 60 * 60 * 1000).toISOString()
+    : '';
+}
+
 function toLocalDateTime(value) {
   const date = new Date(value);
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
@@ -386,8 +393,10 @@ export default function HomePage() {
   const [entranceCheckRef, setEntranceCheckRef] = useState('');
   const [entranceCheckResult, setEntranceCheckResult] = useState(null);
 
+  const [customerToken, setCustomerToken] = useState(() => localStorage.getItem('flimhall-customer-token') || '');
   const [customerAccount, setCustomerAccount] = useState(() => {
     try {
+      if (!localStorage.getItem('flimhall-customer-token')) return null;
       return JSON.parse(localStorage.getItem('flimhall-customer-account') || 'null');
     } catch {
       return null;
@@ -825,7 +834,8 @@ export default function HomePage() {
           transactionId,
           movie: selectedMovie,
           screening: selectedScreening
-        }
+        },
+        token: paymentMode === 'counter' ? customerToken : undefined
       });
       const enrichedBooking = {
         ...result.booking,
@@ -967,7 +977,7 @@ export default function HomePage() {
     }
 
     if (paymentMode === 'counter') {
-      if (!customerAccount) {
+      if (!customerAccount || !customerToken) {
         setError(
           'To reserve seats and pay at the theater counter, please sign in to a Customer Account first (or choose Pay Online).'
         );
@@ -978,7 +988,7 @@ export default function HomePage() {
     }
 
     // For online payments, redirect directly to real Stripe Hosted Checkout (checkout.stripe.com)
-    await launchRealStripeHostedCheckout({ fallbackToLocalModal: true });
+    await launchRealStripeHostedCheckout();
   }
 
   function startStripeCheckout() {
@@ -1223,8 +1233,9 @@ export default function HomePage() {
     if (!targetBooking?.booking_ref || !targetBooking?.customer_email) return;
     const now = Date.now();
     setClockMs(now);
-    if (new Date(targetBooking.starts_at).getTime() <= now) {
-      setError('This booking can no longer be cancelled because the movie screening has already started.');
+    const cancellationDeadlineMs = new Date(getCancellationCutoff(targetBooking.starts_at)).getTime();
+    if (!Number.isFinite(cancellationDeadlineMs) || cancellationDeadlineMs <= now) {
+      setError('Bookings can only be cancelled at least two hours before showtime.');
       return;
     }
 
@@ -1246,24 +1257,17 @@ export default function HomePage() {
       }
     };
 
-    const applyCancelledState = (message, updatedPaymentStatus) => {
-      const resolvedPaymentStatus =
-        updatedPaymentStatus ||
-        (targetBooking.payment_status === 'paid' ? 'refunded' : targetBooking.payment_status);
-      markLocalCancelled(resolvedPaymentStatus);
+    const applyCancelledState = (message) => {
+      markLocalCancelled();
       setRetrievedBooking((prev) =>
         prev && String(prev.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-          ? { ...prev, status: 'cancelled', payment_status: resolvedPaymentStatus }
+          ? { ...prev, status: 'cancelled' }
           : prev
       );
       setBookingResult((prev) =>
         prev?.booking &&
         String(prev.booking.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-          ? {
-              ...prev,
-              paymentStatus: resolvedPaymentStatus,
-              booking: { ...prev.booking, status: 'cancelled', payment_status: resolvedPaymentStatus }
-            }
+          ? { ...prev, booking: { ...prev.booking, status: 'cancelled' } }
           : prev
       );
       loadStripeStatusAndLogs();
@@ -1297,11 +1301,21 @@ export default function HomePage() {
           body: { email: targetBooking.customer_email }
         }
       );
-      applyCancelledState(result.message, result.booking?.payment_status);
+      applyCancelledState(result.message);
     } catch (requestError) {
-      if (usingFallbackCatalog || !requestError.status) {
+      let localDemoBooking = false;
+      try {
+        const stored = JSON.parse(localStorage.getItem('flimhall-demo-bookings') || '[]');
+        localDemoBooking = stored.some(
+          (booking) => String(booking.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
+        );
+      } catch {
+        localDemoBooking = false;
+      }
+      if (localDemoBooking) {
         applyCancelledState(
-          `Booking ${targetBooking.booking_ref} has been cancelled and your seats have been released.`
+          `Demo booking ${targetBooking.booking_ref} was cancelled locally. No payment or refund was processed.`,
+          { payment_status: 'cancelled' }
         );
         return;
       }
@@ -1313,7 +1327,7 @@ export default function HomePage() {
 
   async function handleCustomerAuth(event) {
     event.preventDefault();
-    const fallbackAccount = {
+    const accountDetails = {
       name: accountForm.name.trim() || 'FlimHall Member',
       email: accountForm.email.trim().toLowerCase()
     };
@@ -1322,13 +1336,18 @@ export default function HomePage() {
       const result = await apiRequest('/auth/customer', {
         method: 'POST',
         body: {
-          name: fallbackAccount.name,
-          email: fallbackAccount.email,
+          name: accountDetails.name,
+          email: accountDetails.email,
           password: accountForm.password
         }
       });
-      const savedAccount = result.account || fallbackAccount;
+      if (!result.token || !result.account) {
+        throw new Error('The server did not create a customer session. Please try again.');
+      }
+      const savedAccount = result.account;
+      localStorage.setItem('flimhall-customer-token', result.token);
       localStorage.setItem('flimhall-customer-account', JSON.stringify(savedAccount));
+      setCustomerToken(result.token);
       setCustomerAccount(savedAccount);
       setCustomer((prev) => ({
         name: prev.name || savedAccount.name,
@@ -1342,23 +1361,14 @@ export default function HomePage() {
           : `Signed in as ${savedAccount.name}. You can now reserve up to 6 tickets to pay at the theater counter.`
       );
     } catch (requestError) {
-      if (usingFallbackCatalog) {
-        localStorage.setItem('flimhall-customer-account', JSON.stringify(fallbackAccount));
-        setCustomerAccount(fallbackAccount);
-        setCustomer((prev) => ({
-          name: prev.name || fallbackAccount.name,
-          email: prev.email || fallbackAccount.email
-        }));
-        setAccountForm({ name: '', email: '', password: '' });
-        setNotice(`Signed in as ${fallbackAccount.name}. You can now reserve up to 6 tickets to pay at the theater counter.`);
-        return;
-      }
       reportError(requestError);
     }
   }
 
   function handleCustomerLogout() {
+    localStorage.removeItem('flimhall-customer-token');
     localStorage.removeItem('flimhall-customer-account');
+    setCustomerToken('');
     setCustomerAccount(null);
     setPaymentMode('online');
     setNotice('Signed out of your customer account.');
@@ -1727,6 +1737,36 @@ export default function HomePage() {
     }
   }
 
+  async function markCounterBookingPaid(bookingId) {
+    if (!window.confirm('Confirm that the customer paid for this reservation at the counter?')) return;
+    try {
+      const result = await apiRequest(`/admin/bookings/${bookingId}/mark-counter-paid`, {
+        method: 'POST',
+        token: staffToken
+      });
+      setNotice(result.message);
+      setError('');
+      await loadAdminData();
+    } catch (requestError) {
+      reportError(requestError);
+    }
+  }
+
+  async function markCounterRefundComplete(bookingId) {
+    if (!window.confirm('Confirm that the counter-payment refund has already been issued?')) return;
+    try {
+      const result = await apiRequest(`/admin/bookings/${bookingId}/mark-counter-refund-complete`, {
+        method: 'POST',
+        token: staffToken
+      });
+      setNotice(result.message);
+      setError('');
+      await loadAdminData();
+    } catch (requestError) {
+      reportError(requestError);
+    }
+  }
+
   function handleEntranceVerify(event) {
     event.preventDefault();
     const ref = entranceCheckRef.trim().toUpperCase();
@@ -1753,8 +1793,12 @@ export default function HomePage() {
     .sort((a, b) => a.release_date.localeCompare(b.release_date));
   const nowShowingMovies = movies.filter((movie) => !isMovieComingSoon(movie));
   const visibleCatalogMovies = catalogTab === 'coming-soon' ? comingSoonMovies : nowShowingMovies;
-  const totalRevenueEur = confirmedBookings.reduce((sum, b) => sum + Number(b.total_price || 0), 0);
-  const totalTicketsSold = confirmedBookings.reduce((sum, b) => sum + (b.seats?.length || 0), 0);
+  const paidBookings = confirmedBookings.filter(
+    (booking) => ['paid', 'paid_at_counter'].includes(booking.payment_status)
+  );
+  const totalPaidRevenueEur = paidBookings.reduce((sum, booking) => sum + Number(booking.total_price || 0), 0);
+  const totalTicketsSold = paidBookings.reduce((sum, booking) => sum + (booking.seats?.length || 0), 0);
+  const totalTicketsReserved = confirmedBookings.reduce((sum, booking) => sum + (booking.seats?.length || 0), 0);
 
   function signOut() {
     sessionStorage.removeItem('flimhall-staff-token');
@@ -2262,7 +2306,7 @@ export default function HomePage() {
                             onChange={() => setPaymentMode('online')}
                           />
                           <strong>1. Pay Online Now (Guest or Member)</strong>
-                          <small>No account required · Max 6 tickets per payment · Free cancellation before screening starts</small>
+                          <small>No account required · Max 6 tickets per payment · Cancel at least 2 hours before showtime</small>
                         </label>
                         <label className={`mode-card ${paymentMode === 'counter' ? 'active' : ''}`}>
                           <input
@@ -2273,12 +2317,12 @@ export default function HomePage() {
                             onChange={() => setPaymentMode('counter')}
                           />
                           <strong>2. Reserve &amp; Pay at Theater Counter</strong>
-                          <small>Requires Customer Account · Max 6 tickets per booking · Cancel anytime before showtime starts</small>
+                          <small>Requires Customer Account · Pay at least 2 hours before showtime · Unpaid reservations expire at the deadline</small>
                         </label>
                       </div>
                     </div>
 
-                    {paymentMode === 'counter' && !customerAccount && (
+                    {paymentMode === 'counter' && (!customerAccount || !customerToken) && (
                       <div className="counter-auth-banner">
                         <span>Counter reservations require a registered Customer Account.</span>
                         <button type="button" className="button button-secondary" onClick={() => setView('account')}>
@@ -2292,7 +2336,8 @@ export default function HomePage() {
                       <input
                         required
                         maxLength="120"
-                        value={customer.name}
+                        value={paymentMode === 'counter' && customerAccount ? customerAccount.name : customer.name}
+                        readOnly={paymentMode === 'counter'}
                         onChange={(event) => setCustomer({ ...customer, name: event.target.value })}
                       />
                     </label>
@@ -2301,7 +2346,8 @@ export default function HomePage() {
                       <input
                         required
                         type="email"
-                        value={customer.email}
+                        value={paymentMode === 'counter' && customerAccount ? customerAccount.email : customer.email}
+                        readOnly={paymentMode === 'counter'}
                         onChange={(event) => setCustomer({ ...customer, email: event.target.value })}
                       />
                     </label>
@@ -2362,7 +2408,8 @@ export default function HomePage() {
                       <button
                         type="submit"
                         className="button button-primary"
-                        disabled={!totalSelectedTickets || redirectingToStripe}
+                        disabled={!totalSelectedTickets || redirectingToStripe
+                          || (paymentMode === 'counter' && (!customerAccount || !customerToken))}
                       >
                         {paymentMode === 'online'
                           ? redirectingToStripe
@@ -2663,7 +2710,7 @@ export default function HomePage() {
                     </p>
                     <p>
                       {bookingResult.booking.movie_title} · Seats: <strong>{bookingResult.booking.seats.join(', ')}</strong>{' '}
-                      · Total Paid: <strong>€{Number(bookingResult.booking.total_price).toFixed(2)}</strong> (
+                      · Total: <strong>€{Number(bookingResult.booking.total_price).toFixed(2)}</strong> (
                       {bookingResult.paymentMode === 'counter'
                         ? 'Unpaid — Pay at Counter'
                         : 'status: "paid" · webhook: checkout.session.completed'})
@@ -2672,14 +2719,14 @@ export default function HomePage() {
                       {bookingResult.booking.status === 'cancelled'
                         ? 'This booking has been cancelled and its seats have been released back to the auditorium.'
                         : bookingResult.paymentMode === 'counter'
-                          ? 'Counter reservation saved. You can cancel anytime before the movie screening starts.'
-                          : '✓ Verified via Stripe Hosted Checkout & webhook event checkout.session.completed. You can cancel anytime before the movie screening starts.'}
+                          ? 'Counter reservation saved. Pay at least two hours before showtime; unpaid reservations expire then.'
+                          : '✓ Verified via Stripe Hosted Checkout & webhook event checkout.session.completed.'}
                     </p>
                     {bookingResult.booking.status === 'confirmed' && (
                       <p className="cancel-window-note">
-                        {formatTimeUntilStart(bookingResult.booking.starts_at, clockMs)
-                          ? `⏱ Cancellation open until screening starts (${formatTimeUntilStart(bookingResult.booking.starts_at, clockMs)} remaining).`
-                          : 'Cancellation closed — this movie screening has already started.'}
+                        {formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)
+                          ? `⏱ Cancellation closes two hours before showtime (${formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)} remaining).`
+                          : 'Cancellation is closed within two hours of showtime.'}
                       </p>
                     )}
                     <div className="form-actions" style={{ marginTop: '14px' }}>
@@ -2699,7 +2746,7 @@ export default function HomePage() {
                         Need more than 6 tickets? Book additional seats (2nd payment) →
                       </button>
                       {bookingResult.booking.status === 'confirmed' &&
-                        Boolean(formatTimeUntilStart(bookingResult.booking.starts_at, clockMs)) && (
+                        Boolean(formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)) && (
                           <button
                             type="button"
                             className="button button-danger"
@@ -2823,15 +2870,23 @@ export default function HomePage() {
                 Seats: {retrievedBooking.seats.join(', ')} · Total: €{Number(retrievedBooking.total_price).toFixed(2)}
               </p>
               <p>
+                Payment: {String(retrievedBooking.payment_status || 'paid').replace(/_/g, ' ').toLowerCase()}
+                {retrievedBooking.refund_status && retrievedBooking.refund_status !== 'not_required'
+                  ? ` · Refund: ${retrievedBooking.refund_status.replace(/_/g, ' ')}`
+                  : ''}
+              </p>
+              <p>
                 Reference: <strong>{retrievedBooking.booking_ref}</strong>
               </p>
               {retrievedBooking.status === 'confirmed' ? (
-                formatTimeUntilStart(retrievedBooking.starts_at, clockMs) ? (
+                formatTimeUntilStart(getCancellationCutoff(retrievedBooking.starts_at), clockMs) ? (
                   <div className="customer-cancel-box">
                     <p className="cancel-window-note">
-                      ⏱ Cancellation open before screening starts —{' '}
-                      <strong>{formatTimeUntilStart(retrievedBooking.starts_at, clockMs)}</strong> remaining until{' '}
-                      {formatDate(retrievedBooking.starts_at)}.
+                      ⏱ Cancellation closes two hours before showtime —{' '}
+                      <strong>
+                        {formatTimeUntilStart(getCancellationCutoff(retrievedBooking.starts_at), clockMs)}
+                      </strong>{' '}
+                      remaining.
                     </p>
                     <button
                       type="button"
@@ -2844,7 +2899,7 @@ export default function HomePage() {
                   </div>
                 ) : (
                   <p className="cancel-closed-note">
-                    Cancellation closed — this movie screening has already started.
+                    Cancellation is closed within two hours of showtime.
                   </p>
                 )
               ) : (
@@ -3015,13 +3070,13 @@ export default function HomePage() {
               <div className="kpi-grid">
                 <div className="kpi-card">
                   <span className="section-kicker">CONFIRMED REVENUE</span>
-                  <strong>€{totalRevenueEur.toFixed(2)}</strong>
+                  <strong>€{totalPaidRevenueEur.toFixed(2)}</strong>
                   <small>Across Oulu &amp; Tampere</small>
                 </div>
                 <div className="kpi-card">
-                  <span className="section-kicker">TICKETS SOLD / RESERVED</span>
+                  <span className="section-kicker">PAID TICKETS SOLD</span>
                   <strong>{totalTicketsSold}</strong>
-                  <small>{confirmedBookings.length} active bookings</small>
+                  <small>{totalTicketsReserved} seats reserved across {confirmedBookings.length} active bookings</small>
                 </div>
                 <div className="kpi-card">
                   <span className="section-kicker">ACTIVE FILMS</span>
@@ -3508,15 +3563,37 @@ export default function HomePage() {
                                 {formatDate(booking.starts_at)} · €{Number(booking.total_price).toFixed(2)} ·{' '}
                                 {booking.status}
                               </small>
+                              <small>
+                                Payment: {String(booking.payment_status || 'paid').replace(/_/g, ' ').toLowerCase()}
+                                {' · '}Refund: {String(booking.refund_status || 'not required').replace(/_/g, ' ')}
+                              </small>
                             </span>
-                            {booking.status === 'confirmed' && (
-                              <button
-                                className="text-button danger-text"
-                                onClick={() => cancelBooking(booking.id)}
-                              >
-                                Cancel booking
-                              </button>
-                            )}
+                            <div className="booking-admin-actions">
+                              {booking.status === 'confirmed' && booking.payment_status === 'PAY_AT_COUNTER' && (
+                                <button
+                                  className="text-button"
+                                  onClick={() => markCounterBookingPaid(booking.id)}
+                                >
+                                  Record counter payment
+                                </button>
+                              )}
+                              {booking.status === 'cancelled' && booking.refund_status === 'manual_required' && (
+                                <button
+                                  className="text-button"
+                                  onClick={() => markCounterRefundComplete(booking.id)}
+                                >
+                                  Mark counter refund issued
+                                </button>
+                              )}
+                              {booking.status === 'confirmed' && (
+                                <button
+                                  className="text-button danger-text"
+                                  onClick={() => cancelBooking(booking.id)}
+                                >
+                                  Cancel booking
+                                </button>
+                              )}
+                            </div>
                           </div>
                         );
                       })}

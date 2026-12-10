@@ -244,7 +244,7 @@ a { color: inherit; }
 .bookings-card { grid-column: 1 / -1; }
 .subtle-count { color: var(--muted); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 12px; font-weight: 400; }
 .booking-row { align-items: start; }
-.booking-row > .text-button { flex: 0 0 auto; }
+.booking-admin-actions { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: 8px; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
@@ -334,7 +334,8 @@ a { color: inherit; }
   .admin-list-row > span:first-child { width: 100%; overflow-wrap: anywhere; }
   .row-actions { align-self: stretch; justify-content: flex-end; gap: 16px; }
   .row-actions .text-button, .booking-row > .text-button { min-height: 40px; }
-  .booking-row > .text-button { align-self: stretch; text-align: right; }
+  .booking-admin-actions { align-self: stretch; align-items: flex-end; }
+  .booking-admin-actions .text-button { min-height: 40px; }
 }
 
 @media (max-width: 360px) {

@@ -13,6 +13,8 @@ import {
   appendStripeLog,
   readRecentStripeLogs
 } from '../utils/stripeLogger.js';
+import { getConfiguredTestSecretKey, getStripeClient } from '../services/stripeService.js';
+import { expireUnpaidCounterReservations } from '../services/counterReservations.js';
 import {
   createBookingReference,
   ensureBookingSchema,
@@ -21,27 +23,6 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ENV_FILE_PATH = resolve(__dirname, '../../.env');
-
-function getConfiguredTestSecretKey() {
-  const key = String(process.env.STRIPE_SECRET_KEY || '').trim();
-  if (!key) return null;
-  if (key.startsWith('sk_live_') || key.startsWith('rk_live_')) {
-    throw httpError(
-      400,
-      'Safety block: Live Stripe keys (sk_live_) are prohibited in course Test Mode. Use a Test Secret Key starting with sk_test_.'
-    );
-  }
-  if (key.startsWith('sk_test_') || key.startsWith('rk_test_')) {
-    return key;
-  }
-  return null;
-}
-
-function getStripeClient() {
-  const secretKey = getConfiguredTestSecretKey();
-  if (!secretKey) return null;
-  return new Stripe(secretKey);
-}
 
 function maskKey(key) {
   if (!key) return null;
@@ -176,6 +157,7 @@ export async function createCheckoutSession(req, res) {
       movieInput: body.movie,
       screeningInput: body.screening
     });
+    await expireUnpaidCounterReservations(client);
 
     if (!screening || screening.status !== 'scheduled' || new Date(screening.starts_at) <= new Date()) {
       throw httpError(409, 'This screening is no longer available.');
@@ -483,9 +465,11 @@ export async function handleStripeWebhook(req, res) {
   const signature = req.headers['stripe-signature'];
 
   let event;
+  let signatureVerified = false;
   try {
     if (stripe && webhookSecret && signature) {
       event = stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+      signatureVerified = true;
     } else {
       const rawText = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
       event = JSON.parse(rawText);
@@ -540,6 +524,38 @@ export async function handleStripeWebhook(req, res) {
       webhookEventId: event.id,
       paymentIntentId: session.id,
       declineReason: session.last_payment_error?.message || 'Card declined'
+    });
+  } else if (event.type === 'refund.created' || event.type === 'refund.updated') {
+    if (!signatureVerified) {
+      return res.status(401).json({ error: 'Refund webhooks must have a verified Stripe signature.' });
+    }
+
+    const refundStatus = session.status === 'succeeded'
+      ? 'refunded'
+      : ['failed', 'canceled'].includes(session.status) ? 'failed' : 'pending';
+    const paymentIntentId = typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : session.payment_intent?.id;
+    await pool.query(
+      `UPDATE bookings
+       SET refund_status = $1,
+           refund_id = $2,
+           status = CASE WHEN $1 = 'refunded' THEN 'cancelled' ELSE status END,
+           payment_status = CASE WHEN $1 = 'refunded' THEN 'refunded' ELSE payment_status END
+       WHERE booking_ref = $3 AND transaction_id = $4
+         AND status IN ('confirmed', 'cancelled')`,
+      [
+        refundStatus,
+        session.id,
+        String(session.metadata?.booking_ref || '').trim().toUpperCase(),
+        paymentIntentId
+      ]
+    );
+    appendStripeLog('STRIPE_WEBHOOK_REFUND_UPDATED', {
+      webhookEventId: event.id,
+      bookingRef: session.metadata?.booking_ref,
+      refundId: session.id,
+      refundStatus
     });
   }
 

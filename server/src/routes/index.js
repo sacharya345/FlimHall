@@ -31,12 +31,18 @@ import {
   listAuditoriums,
   listBookings,
   listStaffAccounts,
+  markCounterBookingPaid,
+  markCounterRefundComplete,
   updateMovie,
   updateScreening
 } from '../controllers/adminController.js';
-import { requireAdmin, requireStaff } from '../middleware/auth.js';
+import { requireAdmin, requireCustomer, requireStaff } from '../middleware/auth.js';
 
 const router = Router();
+function requireCustomerForCounterBooking(req, res, next) {
+  if (String(req.body?.paymentStatus || '').trim() !== 'PAY_AT_COUNTER') return next();
+  return requireCustomer(req, res, next);
+}
 
 router.get('/health', getHealth);
 router.post('/auth/login', login);
@@ -50,7 +56,7 @@ router.get('/movies/:id/screenings', listScreenings);
 router.get('/movies/:id', getMovie);
 router.get('/screenings/:id/seats', getSeats);
 
-router.post('/bookings', createBooking);
+router.post('/bookings', requireCustomerForCounterBooking, createBooking);
 router.get('/bookings/:reference', retrieveBooking);
 router.post('/bookings/:reference/cancel', cancelCustomerBooking);
 
@@ -74,6 +80,8 @@ router.put('/admin/screenings/:id', updateScreening);
 router.post('/admin/screenings/:id/cancel', cancelScreening);
 router.get('/admin/bookings', listBookings);
 router.post('/admin/bookings/:id/cancel', cancelBooking);
+router.post('/admin/bookings/:id/mark-counter-paid', markCounterBookingPaid);
+router.post('/admin/bookings/:id/mark-counter-refund-complete', markCounterRefundComplete);
 router.get('/admin/staff', requireAdmin, listStaffAccounts);
 router.post('/admin/staff', requireAdmin, createStaffAccount);
 
