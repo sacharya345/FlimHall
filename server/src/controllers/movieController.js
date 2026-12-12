@@ -113,7 +113,11 @@ export async function listMovies(req, res) {
      FROM movies m
      WHERE m.title <> 'FlimHall Feature'
        AND ($1 = '' OR m.title ILIKE '%' || $1 || '%')
-       AND ($2 = '' OR lower(m.genre) = lower($2))
+       AND (
+         $2 = ''
+         OR lower(m.genre) = lower($2)
+         OR lower($2) = ANY(SELECT trim(lower(part)) FROM unnest(string_to_array(m.genre, '/')) AS part)
+       )
      ORDER BY m.title`,
     [search, genre]
   );
@@ -134,7 +138,10 @@ export async function getMovie(req, res) {
 
 export async function listGenres(req, res) {
   const { rows } = await pool.query(
-    'SELECT DISTINCT genre FROM movies WHERE genre IS NOT NULL AND genre <> \'\' ORDER BY genre'
+    `SELECT DISTINCT genre
+     FROM movies
+     WHERE genre IS NOT NULL AND genre <> '' AND position('/' in genre) = 0
+     ORDER BY genre`
   );
   res.json(rows.map((row) => row.genre));
 }

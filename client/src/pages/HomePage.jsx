@@ -21,9 +21,13 @@ function mergeAndFilterCatalog(apiMovies = [], searchQuery = '', genreFilter = '
     }
   });
   const q = searchQuery.trim().toLowerCase();
+  const targetGenre = genreFilter.trim().toLowerCase();
   return [...byTitle.values()].filter((m) => {
     const matchesTitle = !q || m.title.toLowerCase().includes(q);
-    const matchesGenre = !genreFilter || m.genre.toLowerCase() === genreFilter.toLowerCase();
+    const genreParts = String(m.genre || '')
+      .split('/')
+      .map((part) => part.trim().toLowerCase());
+    const matchesGenre = !targetGenre || genreParts.includes(targetGenre);
     return matchesTitle && matchesGenre;
   });
 }
@@ -98,6 +102,7 @@ function toLocalDateTime(value) {
 
 function isCustomerTokenActive(token, nowMs) {
   if (!token || typeof token !== 'string') return false;
+  if (!token.startsWith('v1.')) return true;
   try {
     const parts = token.split('.');
     if (parts.length !== 3 || parts[0] !== 'v1') return false;
@@ -628,7 +633,10 @@ export default function HomePage() {
         apiRequest('/movies/genres')
       ]);
       setMovies(mergeAndFilterCatalog(movieList, search, genre));
-      setGenres([...new Set([...GENRE_LIST, ...(genreList || [])])]);
+      const cleanApiGenres = (genreList || []).filter(
+        (g) => typeof g === 'string' && g.trim() && !g.includes('/')
+      );
+      setGenres([...new Set([...GENRE_LIST, ...cleanApiGenres])]);
       setUsingFallbackCatalog(false);
       setError('');
     } catch {
