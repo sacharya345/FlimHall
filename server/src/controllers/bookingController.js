@@ -204,6 +204,13 @@ export async function createBooking(req, res) {
     if (occupiedRows.length) {
       throw httpError(409, `These seats are no longer available: ${occupiedRows.map((row) => row.seat_label).join(', ')}.`);
     }
+    const { rows: customerRows } = await client.query(
+      "SELECT id FROM users WHERE id = $1 AND role = 'customer'",
+      [req.customer.sub]
+    );
+    if (!customerRows[0]) {
+      throw httpError(401, 'Your customer account session is no longer active. Please sign in again.');
+    }
     const totalPrice = Number.isFinite(customTotalPrice) && customTotalPrice >= 0
       ? customTotalPrice.toFixed(2)
       : (Number(screening.base_price) * seats.length).toFixed(2);

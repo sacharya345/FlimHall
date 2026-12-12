@@ -96,6 +96,24 @@ function toLocalDateTime(value) {
   return date.toISOString().slice(0, 16);
 }
 
+function isCustomerTokenActive(token, nowMs) {
+  if (!token || typeof token !== 'string') return false;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || parts[0] !== 'v1') return false;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const claims = JSON.parse(window.atob(padded));
+    return Boolean(
+      claims?.sub &&
+      claims.role === 'customer' &&
+      Number(claims.exp) > nowMs / 1000
+    );
+  } catch {
+    return false;
+  }
+}
+
 function fetchAdminData(token) {
   return Promise.all([
     apiRequest('/admin/movies', { token }),
@@ -397,10 +415,23 @@ export default function HomePage() {
   const [entranceCheckRef, setEntranceCheckRef] = useState('');
   const [entranceCheckResult, setEntranceCheckResult] = useState(null);
 
-  const [customerToken, setCustomerToken] = useState(() => localStorage.getItem('flimhall-customer-token') || '');
+  const [customerToken, setCustomerToken] = useState(() => {
+    try {
+      const savedToken = localStorage.getItem('flimhall-customer-token') || '';
+      if (savedToken && !isCustomerTokenActive(savedToken, Date.now())) {
+        localStorage.removeItem('flimhall-customer-token');
+        localStorage.removeItem('flimhall-customer-account');
+        return '';
+      }
+      return savedToken;
+    } catch {
+      return '';
+    }
+  });
   const [customerAccount, setCustomerAccount] = useState(() => {
     try {
-      if (!localStorage.getItem('flimhall-customer-token')) return null;
+      const savedToken = localStorage.getItem('flimhall-customer-token') || '';
+      if (!isCustomerTokenActive(savedToken, Date.now())) return null;
       return JSON.parse(localStorage.getItem('flimhall-customer-account') || 'null');
     } catch {
       return null;
@@ -512,10 +543,20 @@ export default function HomePage() {
     }
   }
 
-  // Refresh live clock every 30 seconds for customer cancellation deadline checks
+  // Refresh live clock every 30 seconds for customer cancellation deadline and session expiry checks
   useEffect(() => {
     const interval = window.setInterval(() => {
-      setClockMs(Date.now());
+      const now = Date.now();
+      setClockMs(now);
+      setCustomerToken((currentToken) => {
+        if (currentToken && !isCustomerTokenActive(currentToken, now)) {
+          localStorage.removeItem('flimhall-customer-token');
+          localStorage.removeItem('flimhall-customer-account');
+          setCustomerAccount(null);
+          return '';
+        }
+        return currentToken;
+      });
     }, 30_000);
     return () => window.clearInterval(interval);
   }, []);
@@ -909,6 +950,15 @@ export default function HomePage() {
       setError('');
       loadStripeStatusAndLogs();
     } catch (requestError) {
+      if (requestError?.status === 401 && paymentMode === 'counter') {
+        localStorage.removeItem('flimhall-customer-token');
+        localStorage.removeItem('flimhall-customer-account');
+        setCustomerToken('');
+        setCustomerAccount(null);
+        setError('Your customer session expired. Please sign in to your Customer Account again to reserve seats at the counter.');
+        setNotice('');
+        return;
+      }
       if (requestError?.status === 409) {
         setShowPaymentModal(false);
         setSelectedSeats([]);
@@ -2417,6 +2467,14 @@ export default function HomePage() {
                       </div>
                       <strong>€{computedTotalPriceEur}</strong>
                     </div>
+                    {error && (
+                      <div className="message error-message" style={{ gridColumn: '1 / -1', marginBottom: '4px' }}>
+                        {error}
+                        <button type="button" onClick={() => setError('')} aria-label="Dismiss error">
+                          ×
+                        </button>
+                      </div>
+                    )}
                     <div className="checkout-actions">
                       <button
                         type="submit"
