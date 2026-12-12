@@ -56,6 +56,34 @@ The website runs at `http://localhost:5173`, and the API runs at
 `http://localhost:3000`. The health check is
 `http://localhost:3000/api/health`.
 
+## Cypress end-to-end tests
+
+The Cypress suite runs deterministic browser tests against the local frontend.
+It covers public catalogue navigation, Coming Soon filtering, customer
+authentication, counter reservations, booking retrieval, and cancellation.
+
+Start the API and frontend in two terminals:
+
+```powershell
+cd server
+npm run dev
+```
+
+```powershell
+cd client
+npm run dev
+```
+
+Then run the browser suite from the `client` directory:
+
+```powershell
+npm run cy:run
+```
+
+Use `npm run cy:open` for the interactive Cypress runner. The tests use
+intercepted API responses for stable fixtures and do not charge Stripe or
+cancel real bookings.
+
 The database setup command applies numbered SQL files from
 [`database/migrations/`](./database/migrations/) in order and records each
 successful migration in the `schema_migrations` table. Each migration runs
