@@ -50,10 +50,14 @@ export async function login(req, res) {
 export async function customerAuth(req, res) {
   await ensureUserSchema();
   const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const mode = String(body.mode || '');
   const name = String(body.name || '').trim() || 'FlimHall Member';
   const email = String(body.email || '').trim().toLowerCase();
   const password = String(body.password || '');
 
+  if (!['signup', 'signin'].includes(mode)) {
+    throw httpError(400, 'Choose sign-up or sign-in.');
+  }
   if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     || password.length < 6 || password.length > 256 || name.length > 120) {
     throw httpError(400, 'Enter a valid name, email address, and password of at least 6 characters.');
@@ -67,27 +71,30 @@ export async function customerAuth(req, res) {
 
   if (existing) {
     if (existing.role !== 'customer') {
+      if (mode === 'signin') throw httpError(401, 'Email or password is incorrect.');
       throw httpError(409, 'This email address is already registered for a staff account.');
     }
-    const valid = await verifyPassword(password, existing.password_hash);
-    if (!valid) {
-      throw httpError(401, 'Email or password is incorrect for this account.');
+    if (mode === 'signup') {
+      throw httpError(409, 'An account with this email already exists. Sign in instead.');
     }
-    const updatedName = name && !existing.name ? name : (existing.name || name);
-    if (updatedName !== existing.name) {
-      await pool.query('UPDATE users SET name = $1 WHERE id = $2', [updatedName, existing.id]);
+    if (!(await verifyPassword(password, existing.password_hash))) {
+      throw httpError(401, 'Email or password is incorrect.');
     }
     return res.json({
       isNewAccount: false,
-      token: createToken({ ...existing, name: updatedName }),
+      token: createToken(existing),
       account: {
         id: existing.id,
-        name: updatedName,
+        name: existing.name || 'FlimHall Member',
         email: existing.email,
         role: existing.role,
         created_at: existing.created_at
       }
     });
+  }
+
+  if (mode === 'signin') {
+    throw httpError(401, 'Email or password is incorrect.');
   }
 
   const passwordHash = await hashPassword(password);
@@ -100,7 +107,6 @@ export async function customerAuth(req, res) {
 
   return res.status(201).json({
     isNewAccount: true,
-    token: createToken(createdRows[0]),
     account: createdRows[0]
   });
 }

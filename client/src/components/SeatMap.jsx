@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLanguage } from '../i18n/useLanguage';
 import {
   analyzeSeatSeparation,
   autoResolveSeatGaps,
@@ -15,8 +16,17 @@ export default function SeatMap({
   wheelchairSpaces = 0,
   onChangeWheelchairSpaces,
   holdSecondsRemaining = 900,
-  onNotify
+  onNotify,
+  translationsEnabled = true
 }) {
+  const { t: translate } = useLanguage();
+  const t = translationsEnabled
+    ? translate
+    : (key, values = {}) =>
+        Object.entries(values).reduce(
+          (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
+          key
+        );
   const [partySize, setPartySize] = useState(2);
   const [dismissedSeparationKey, setDismissedSeparationKey] = useState('');
   const rows = buildAuditoriumRows(seats);
@@ -79,51 +89,51 @@ export default function SeatMap({
     <div className="auditorium-seat-panel">
       <div className="seat-heading">
         <div>
-          <span className="section-kicker">YOUR SEATS</span>
+          <span className="section-kicker">{t('YOUR SEATS')}</span>
           <h3>{auditoriumName}</h3>
           <small className="seat-rule-sub">
-            Snake numbering from screen (10 seats/row) · Seat #1 (A1) reserved for Staff Only · No Row 13 or Seat #13 · Open wheelchair area in front of Row 1
+            {t('Seat map instructions')}
           </small>
         </div>
 
         <div className="seat-header-right">
           <div className="seat-guidance-bar">
             <label className="wheelchair-count-label">
-              <span>Party size</span>
+              <span>{t('Party size')}</span>
               <select
                 value={partySize}
                 onChange={(e) => setPartySize(Number(e.target.value))}
-                aria-label="Number of seats to suggest"
+                aria-label={t('Number of seats to suggest')}
               >
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <option key={n} value={n}>
-                    {n} {n === 1 ? 'seat' : 'seats'}
+                    {n} {n === 1 ? t('seat') : t('seats')}
                   </option>
                 ))}
               </select>
             </label>
             <button type="button" className="button button-secondary" onClick={handleSuggestSeats}>
-              ★ Guide me (Suggest best seats)
+              {t('★ Guide me (Suggest best seats)')}
             </button>
           </div>
           {hasAnySelection && holdSecondsRemaining > 0 && (
             <div className="hold-timer-badge" role="timer" aria-live="polite">
               <span className="live-dot" />
-              Hold: <strong>{formatTimer(holdSecondsRemaining)}</strong>
+              {t('Hold:')} <strong>{formatTimer(holdSecondsRemaining)}</strong>
             </div>
           )}
-          <span className="screen-label">SCREEN (FRONT)</span>
+          <span className="screen-label">{t('SCREEN (FRONT)')}</span>
         </div>
       </div>
 
       <div
         className={`wheelchair-open-zone ${wheelchairSpaces > 0 ? 'active' : ''}`}
         role="region"
-        aria-label="Wheelchair accessible open area in front of Row 1"
+        aria-label={t('Wheelchair accessible open area in front of Row 1')}
       >
         <div className="wheelchair-zone-copy">
           <span className="wheelchair-zone-kicker">
-            ♿ WHEELCHAIR ACCESSIBLE OPEN AREA (IN FRONT OF ROW 1) · 10 OPEN SPACES · 20% OFF
+            {t('♿ WHEELCHAIR ACCESSIBLE OPEN AREA (IN FRONT OF ROW 1) · 10 OPEN SPACES · 20% OFF')}
           </span>
           <p>
             Open floor space in front of the first row with capacity for up to <strong>10 wheelchairs</strong>. Guests
@@ -134,16 +144,16 @@ export default function SeatMap({
 
         <div className="wheelchair-zone-controls">
           <label className="wheelchair-count-label">
-            <span>Open Wheelchair Space Passes (Max 6 per payment · 20% OFF)</span>
+            <span>{t('Open Wheelchair Space Passes (Max 6 per payment · 20% OFF)')}</span>
             <select
               value={wheelchairSpaces}
               onChange={(e) => onChangeWheelchairSpaces?.(Number(e.target.value))}
-              aria-label="Number of wheelchair open space passes"
+              aria-label={t('Number of wheelchair open space passes')}
             >
-              <option value={0}>0 passes (Not selected)</option>
+              <option value={0}>{t('0 passes (Not selected)')}</option>
               {[1, 2, 3, 4, 5, 6].map((count) => (
                 <option key={count} value={count}>
-                  {count} {count === 1 ? 'Wheelchair Open Space' : 'Wheelchair Open Spaces'} (No seat number · 20% OFF)
+                  {count} {count === 1 ? t('Wheelchair Open Space') : t('Wheelchair Open Spaces')} ({t('No seat number · 20% OFF')})
                 </option>
               ))}
             </select>
@@ -154,8 +164,8 @@ export default function SeatMap({
             onClick={() => onChangeWheelchairSpaces?.(wheelchairSpaces > 0 ? 0 : 1)}
           >
             {wheelchairSpaces > 0
-              ? `✓ ${wheelchairSpaces}/10 Open Space Booked (20% OFF)`
-              : '+ Book Wheelchair Open Space (20% OFF)'}
+              ? t('✓ {count}/10 Open Space Booked (20% OFF)', { count: wheelchairSpaces })
+              : t('+ Book Wheelchair Open Space (20% OFF)')}
           </button>
         </div>
       </div>

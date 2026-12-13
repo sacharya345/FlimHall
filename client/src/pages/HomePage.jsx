@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import CorporateBookingSection from '../components/CorporateBookingSection';
 import FeaturedMovieCarousel from '../components/FeaturedMovieCarousel';
 import Footer from '../components/Footer';
+import GuestLandingPage from '../components/GuestLandingPage';
+import Header from '../components/Header';
 import SeatMap from '../components/SeatMap';
 import { GENRE_LIST, MOVIES_CATALOG } from '../data/moviesCatalog';
+import { useLanguage } from '../i18n/useLanguage';
 import { apiRequest } from '../services/api';
 import { getShowtimeSchedule } from '../utils/seatRules';
 
@@ -50,8 +53,8 @@ const emptyScreening = {
   base_price: '14'
 };
 
-function formatDate(value) {
-  return new Intl.DateTimeFormat(undefined, {
+function formatDate(value, locale) {
+  return new Intl.DateTimeFormat(locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -60,8 +63,8 @@ function formatDate(value) {
   }).format(new Date(value));
 }
 
-function formatReleaseDate(value) {
-  return new Intl.DateTimeFormat(undefined, {
+function formatReleaseDate(value, locale) {
+  return new Intl.DateTimeFormat(locale, {
     year: 'numeric',
     month: 'long',
     day: 'numeric'
@@ -301,7 +304,10 @@ function buildFallbackSeats(screening, { includeLocalBookings = false, reference
   };
 }
 
-function MovieCard({ movie, onSelect }) {
+function MovieCard({ movie, onSelect, translationsEnabled = true }) {
+  const { locale, t } = useLanguage();
+  const translate = translationsEnabled ? t : (key) => key;
+  const displayLocale = translationsEnabled ? locale : undefined;
   return (
     <article
       className="movie-card"
@@ -338,8 +344,8 @@ function MovieCard({ movie, onSelect }) {
         </p>
         {movie.release_date && (
           <p className="movie-release-date">
-            {isMovieComingSoon(movie) ? 'Coming ' : 'Released '}
-            {formatReleaseDate(movie.release_date)}
+            {isMovieComingSoon(movie) ? `${translate('Coming')} ` : `${translate('Released')} `}
+            {formatReleaseDate(movie.release_date, displayLocale)}
           </p>
         )}
         <button
@@ -350,7 +356,7 @@ function MovieCard({ movie, onSelect }) {
             onSelect(movie);
           }}
         >
-          Movie details &amp; showtimes <span aria-hidden="true">→</span>
+          {translate('Movie details & showtimes')} <span aria-hidden="true">→</span>
         </button>
       </div>
     </article>
@@ -358,6 +364,7 @@ function MovieCard({ movie, onSelect }) {
 }
 
 export default function HomePage() {
+  const { language, locale, languages, setLanguage, t: translate } = useLanguage();
   const [view, setView] = useState('movies');
   const [locationFilter, setLocationFilter] = useState('all');
   const [showAuditoriumExplorer, setShowAuditoriumExplorer] = useState(false);
@@ -442,7 +449,9 @@ export default function HomePage() {
       return null;
     }
   });
+  const [customerAuthMode, setCustomerAuthMode] = useState('signin');
   const [accountForm, setAccountForm] = useState({ name: '', email: '', password: '' });
+  const [membershipEmail, setMembershipEmail] = useState('');
 
   const [customer, setCustomer] = useState(() => {
     try {
@@ -465,6 +474,15 @@ export default function HomePage() {
       return null;
     }
   });
+  const guestExperience = !customerAccount && !staffToken;
+  const t = guestExperience
+    ? translate
+    : (key, values = {}) =>
+        Object.entries(values).reduce(
+          (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
+          key
+        );
+  const displayLocale = guestExperience ? locale : undefined;
   const [staffAuthMode, setStaffAuthMode] = useState('signin'); // 'signin' | 'signup'
   const [staffAccounts, setStaffAccounts] = useState(() => {
     try {
@@ -1310,15 +1328,15 @@ export default function HomePage() {
       return;
     }
 
-    const markLocalCancelled = (updatedPaymentStatus) => {
+    const markLocalCancelled = (bookingUpdate = {}) => {
       try {
         const stored = JSON.parse(localStorage.getItem('flimhall-demo-bookings') || '[]');
         const updated = stored.map((b) =>
           String(b.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
             ? {
                 ...b,
-                status: 'cancelled',
-                payment_status: updatedPaymentStatus || (b.payment_status === 'paid' ? 'refunded' : b.payment_status)
+                ...bookingUpdate,
+                status: bookingUpdate.status || 'cancelled'
               }
             : b
         );
@@ -1328,17 +1346,20 @@ export default function HomePage() {
       }
     };
 
-    const applyCancelledState = (message) => {
-      markLocalCancelled();
+    const applyCancelledState = (message, bookingUpdate = {}) => {
+      markLocalCancelled(bookingUpdate);
       setRetrievedBooking((prev) =>
         prev && String(prev.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-          ? { ...prev, status: 'cancelled' }
+          ? { ...prev, ...bookingUpdate, status: bookingUpdate.status || 'cancelled' }
           : prev
       );
       setBookingResult((prev) =>
         prev?.booking &&
         String(prev.booking.booking_ref).toUpperCase() === String(targetBooking.booking_ref).toUpperCase()
-          ? { ...prev, booking: { ...prev.booking, status: 'cancelled' } }
+          ? {
+              ...prev,
+              booking: { ...prev.booking, ...bookingUpdate, status: bookingUpdate.status || 'cancelled' }
+            }
           : prev
       );
       loadStripeStatusAndLogs();
@@ -1372,7 +1393,7 @@ export default function HomePage() {
           body: { email: targetBooking.customer_email }
         }
       );
-      applyCancelledState(result.message);
+      applyCancelledState(result.message, result.booking);
     } catch (requestError) {
       let localDemoBooking = false;
       try {
@@ -1386,7 +1407,7 @@ export default function HomePage() {
       if (localDemoBooking) {
         applyCancelledState(
           `Demo booking ${targetBooking.booking_ref} was cancelled locally. No payment or refund was processed.`,
-          { payment_status: 'cancelled' }
+          { status: 'cancelled', payment_status: 'cancelled' }
         );
         return;
       }
@@ -1399,19 +1420,30 @@ export default function HomePage() {
   async function handleCustomerAuth(event) {
     event.preventDefault();
     const accountDetails = {
-      name: accountForm.name.trim() || 'FlimHall Member',
       email: accountForm.email.trim().toLowerCase()
     };
+    const name = accountForm.name.trim();
 
     try {
       const result = await apiRequest('/auth/customer', {
         method: 'POST',
         body: {
-          name: accountDetails.name,
+          mode: customerAuthMode,
+          ...(customerAuthMode === 'signup' && name ? { name } : {}),
           email: accountDetails.email,
           password: accountForm.password
         }
       });
+      if (customerAuthMode === 'signup') {
+        if (!result.isNewAccount || !result.account) {
+          throw new Error('The server did not create a customer account. Please try again.');
+        }
+        setAccountForm({ name: '', email: result.account.email || accountDetails.email, password: '' });
+        setCustomerAuthMode('signin');
+        setError('');
+        setNotice(`Account created for ${result.account.name} (${result.account.email}). Sign in to continue.`);
+        return;
+      }
       if (!result.token || !result.account) {
         throw new Error('The server did not create a customer session. Please try again.');
       }
@@ -1426,11 +1458,7 @@ export default function HomePage() {
       }));
       setAccountForm({ name: '', email: '', password: '' });
       setError('');
-      setNotice(
-        result.isNewAccount
-          ? `Account created and saved in database for ${savedAccount.name} (${savedAccount.email}).`
-          : `Signed in as ${savedAccount.name}. You can now reserve up to 6 tickets to pay at the theater counter.`
-      );
+      setNotice(`Signed in as ${savedAccount.name}. You can now reserve up to 6 tickets to pay at the theater counter.`);
     } catch (requestError) {
       reportError(requestError);
     }
@@ -1864,6 +1892,11 @@ export default function HomePage() {
     .sort((a, b) => a.release_date.localeCompare(b.release_date));
   const nowShowingMovies = movies.filter((movie) => !isMovieComingSoon(movie));
   const visibleCatalogMovies = catalogTab === 'coming-soon' ? comingSoonMovies : nowShowingMovies;
+  const visibleGuestMovies = visibleCatalogMovies.filter((movie) => {
+    const matchesTitle = !search.trim() || movie.title.toLowerCase().includes(search.trim().toLowerCase());
+    const movieGenres = String(movie.genre || '').split('/').map((item) => item.trim().toLowerCase());
+    return matchesTitle && (!genre || movieGenres.includes(genre.trim().toLowerCase()));
+  });
   const paidBookings = confirmedBookings.filter(
     (booking) => ['paid', 'paid_at_counter'].includes(booking.payment_status)
   );
@@ -1918,61 +1951,82 @@ export default function HomePage() {
     }
   }
 
+  function returnToMovies() {
+    movieDetailsRequestId.current += 1;
+    movieRequestId.current += 1;
+    setView('movies');
+    setSelectedMovie(null);
+    setMovieDetailsModal(null);
+    setSelectedScreening(null);
+    setSeatData(null);
+    setSelectedSeats([]);
+    setWheelchairSpaces(0);
+    setBookingResult(null);
+    setShowAuditoriumExplorer(false);
+    setError('');
+    setNotice('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   return (
     <main className="site-shell">
-      <header className="topbar">
-        <a className="brand" href="#home" onClick={() => setView('movies')}>
-          <span className="brand-mark">F</span>
-          <span>
-            <strong>FlimHall</strong>
-            <small>YOUR NIGHT, YOUR SEAT</small>
-          </span>
-        </a>
-        <nav className="nav" aria-label="Main navigation">
-          <button
-            className={view === 'movies' ? 'nav-link active' : 'nav-link'}
-            onClick={() => setView('movies')}
-          >
-            Movies
-          </button>
-          <button
-            className={view === 'corporate' ? 'nav-link active' : 'nav-link'}
-            onClick={() => setView('corporate')}
-          >
-            Private Showtimes (B2B)
-          </button>
-          <button
-            className={view === 'retrieve' ? 'nav-link active' : 'nav-link'}
-            onClick={() => setView('retrieve')}
-          >
-            Find booking
-          </button>
-          <button
-            className={view === 'account' ? 'nav-link active' : 'nav-link'}
-            onClick={() => setView('account')}
-          >
-            {customerAccount ? `Account (${customerAccount.name})` : 'Customer Account'}
-          </button>
-          <button
-            className={view === 'staff' ? 'nav-link active' : 'nav-link'}
-            onClick={() => setView('staff')}
-          >
-            Staff
-          </button>
-        </nav>
-        <a className="header-cta" href="#movie-list" onClick={() => setView('movies')}>
-          Book tickets <span aria-hidden="true">↗</span>
-        </a>
-      </header>
+      <Header
+        isAuthenticated={Boolean(customerAccount || staffToken)}
+        customerAccount={customerAccount}
+        activeView={view}
+        showBack={
+          (!customerAccount && !staffToken && view !== 'movies') ||
+          Boolean(selectedMovie || movieDetailsModal || showAuditoriumExplorer)
+        }
+        language={language}
+        languages={languages}
+        onLanguageChange={setLanguage}
+        onBackToMovies={returnToMovies}
+        onNavigate={(nextView) => {
+          if (nextView === 'movies') {
+            returnToMovies();
+          } else {
+            if (nextView === 'account' && !customerAccount) setCustomerAuthMode('signin');
+            setView(nextView);
+          }
+        }}
+        onSignIn={() => {
+          setCustomerAuthMode('signin');
+          setView('account');
+        }}
+      />
 
-      <div className="location-bar" aria-label="Theater locations">
+      {guestExperience && view === 'movies' && (
+        <GuestLandingPage
+          movies={movies}
+          visibleMovies={visibleGuestMovies}
+          catalogTab={catalogTab}
+          onCatalogTabChange={setCatalogTab}
+          onMovieSelect={openMovieDetails}
+          membershipEmail={membershipEmail}
+          onMembershipEmailChange={setMembershipEmail}
+          onMembershipSubmit={(event) => {
+            event.preventDefault();
+            setAccountForm((current) => ({ ...current, email: membershipEmail }));
+            setCustomerAuthMode('signup');
+            setView('account');
+          }}
+          search={search}
+          onSearchChange={setSearch}
+          genre={genre}
+          onGenreChange={setGenre}
+          genres={genres}
+        />
+      )}
+
+      {!guestExperience && <div className="location-bar" aria-label={t('Theater locations')}>
         <button
           type="button"
           className={locationFilter === 'all' ? 'loc-pill active' : 'loc-pill'}
           aria-expanded={showAuditoriumExplorer && locationFilter === 'all'}
           onClick={() => handleLocationPillClick('all')}
         >
-          All Locations (4 Auditoriums · Oulu &amp; Tampere)
+          {t('All Locations (4 Auditoriums · Oulu & Tampere)')}
         </button>
         <button
           type="button"
@@ -1980,7 +2034,7 @@ export default function HomePage() {
           aria-expanded={showAuditoriumExplorer && locationFilter === 'oulu'}
           onClick={() => handleLocationPillClick('oulu')}
         >
-          FlimHall Oulu · Auditorium 1 (100 seats) &amp; Auditorium 2 (200 seats)
+          {t('FlimHall Oulu · Auditorium 1 (100 seats) & Auditorium 2 (200 seats)')}
         </button>
         <button
           type="button"
@@ -1988,9 +2042,9 @@ export default function HomePage() {
           aria-expanded={showAuditoriumExplorer && locationFilter === 'tampere'}
           onClick={() => handleLocationPillClick('tampere')}
         >
-          FlimHall Tampere · Auditorium 1 (100 seats) &amp; Auditorium 2 (200 seats)
+          {t('FlimHall Tampere · Auditorium 1 (100 seats) & Auditorium 2 (200 seats)')}
         </button>
-      </div>
+      </div>}
 
       {showAuditoriumExplorer && (
         <section className="auditorium-explorer-panel" aria-label="Auditorium explorer">
@@ -2093,6 +2147,7 @@ export default function HomePage() {
               onChangeWheelchairSpaces={setPreviewWheelchairSpaces}
               holdSecondsRemaining={0}
               onNotify={(msg) => setNotice(msg)}
+              translationsEnabled={guestExperience}
             />
           </div>
         </section>
@@ -2156,13 +2211,16 @@ export default function HomePage() {
 
       {view === 'movies' && (
         <>
-          <FeaturedMovieCarousel
-            catalogMovies={movies}
-            onBookTickets={(movie) => selectMovie(movie)}
-            onShowtimes={(movie) => selectMovie(movie)}
-            activeCatalogTab={catalogTab}
-            onCatalogTabChange={setCatalogTab}
-          />
+          {!guestExperience && (
+            <FeaturedMovieCarousel
+              catalogMovies={movies}
+              onBookTickets={(movie) => selectMovie(movie)}
+              onShowtimes={(movie) => selectMovie(movie)}
+              activeCatalogTab={catalogTab}
+              onCatalogTabChange={setCatalogTab}
+              translationsEnabled={false}
+            />
+          )}
 
           {movieDetailsModal && (
             <div
@@ -2182,7 +2240,7 @@ export default function HomePage() {
               >
                 <div className="featured-trailer-modal-head">
                   <div>
-                    <span className="featured-eyebrow">MOVIE DETAILS</span>
+                    <span className="featured-eyebrow">{t('MOVIE DETAILS')}</span>
                     <h3 id="catalog-movie-details-title">{movieDetailsModal.title}</h3>
                   </div>
                   <button
@@ -2192,7 +2250,7 @@ export default function HomePage() {
                       movieDetailsRequestId.current += 1;
                       setMovieDetailsModal(null);
                     }}
-                    aria-label="Close movie details"
+                    aria-label={t('Close movie details')}
                   >
                     ×
                   </button>
@@ -2206,10 +2264,10 @@ export default function HomePage() {
                   {movieDetailsModal.release_year && <span>{movieDetailsModal.release_year}</span>}
                 </div>
                 <p className="featured-details-description">
-                  {movieDetailsModal.description || 'No description is available for this movie yet.'}
+                  {movieDetailsModal.description || t('No description is available for this movie yet.')}
                 </p>
                 {movieDetailsLoading && (
-                  <p className="featured-details-status" role="status">Loading full movie details…</p>
+                  <p className="featured-details-status" role="status">{t('Loading full movie details…')}</p>
                 )}
                 {movieDetailsError && (
                   <p className="featured-details-status" role="alert">{movieDetailsError}</p>
@@ -2220,26 +2278,26 @@ export default function HomePage() {
                     className="featured-btn featured-btn-primary"
                     onClick={() => showMovieScreenings(movieDetailsModal)}
                   >
-                    View showtimes
+                    {t('View showtimes')}
                   </button>
                 </div>
               </section>
             </div>
           )}
 
-          <section className="movie-section" id="movie-list">
+          {!guestExperience && <section className="movie-section" id="movie-list">
             <div className="section-heading">
               <div>
                 <span className="section-kicker">
-                  {catalogTab === 'coming-soon' ? 'COMING SOON' : 'NOW SHOWING'}
+                  {catalogTab === 'coming-soon' ? t('COMING SOON') : t('NOW SHOWING')}
                 </span>
-                <h2>{catalogTab === 'coming-soon' ? 'On the horizon.' : 'Find your film.'}</h2>
+                <h2>{catalogTab === 'coming-soon' ? t('On the horizon.') : t('Find your film.')}</h2>
               </div>
               <span className="movie-count">
                 {visibleCatalogMovies.length}{' '}
                 {catalogTab === 'coming-soon'
-                  ? visibleCatalogMovies.length === 1 ? 'upcoming movie' : 'upcoming movies'
-                  : visibleCatalogMovies.length === 1 ? 'movie to explore' : 'movies to explore'}
+                  ? visibleCatalogMovies.length === 1 ? t('upcoming movie') : t('upcoming movies')
+                  : visibleCatalogMovies.length === 1 ? t('movie to explore') : t('movies to explore')}
               </span>
             </div>
             <div className="filters">
@@ -2248,14 +2306,14 @@ export default function HomePage() {
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search by movie title"
-                  aria-label="Search movies by title"
+                  placeholder={t('Search by movie title')}
+                  aria-label={t('Search movies by title')}
                 />
               </label>
               <label className="genre-field">
-                <span className="sr-only">Filter by genre</span>
+                <span className="sr-only">{t('Filter by genre')}</span>
                 <select value={genre} onChange={(event) => setGenre(event.target.value)}>
-                  <option value="">All genres</option>
+                  <option value="">{t('All genres')}</option>
                   {genres.map((item) => (
                     <option key={item} value={item}>
                       {item}
@@ -2265,27 +2323,32 @@ export default function HomePage() {
               </label>
             </div>
             {loadingMovies ? (
-              <p className="empty-state">Loading movies…</p>
+              <p className="empty-state">{t('Loading movies…')}</p>
             ) : visibleCatalogMovies.length ? (
               <div className="movie-grid">
                 {visibleCatalogMovies.map((movie) => (
-                  <MovieCard key={movie.id} movie={movie} onSelect={() => openMovieDetails(movie)} />
+                  <MovieCard
+                    key={movie.id}
+                    movie={movie}
+                    onSelect={() => openMovieDetails(movie)}
+                    translationsEnabled={guestExperience}
+                  />
                 ))}
               </div>
             ) : (
               <p className="empty-state">
                 {catalogTab === 'coming-soon'
-                  ? 'No upcoming releases match your search. Try another title or genre.'
-                  : 'No movies match your search. Try another title or genre.'}
+                  ? t('No upcoming releases match your search. Try another title or genre.')
+                  : t('No movies match your search. Try another title or genre.')}
               </p>
             )}
-          </section>
+          </section>}
 
           {selectedMovie && (
             <section className="details-section" id="movie-details">
               <div className="details-header">
                 <div>
-                  <span className="section-kicker">MOVIE DETAILS</span>
+                  <span className="section-kicker">{t('MOVIE DETAILS')}</span>
                   <h2>{selectedMovie.title}</h2>
                   <p>
                     {selectedMovie.release_year || 'Year unavailable'} <span aria-hidden="true">·</span>{' '}
@@ -2301,13 +2364,13 @@ export default function HomePage() {
                     setSelectedScreening(null);
                     setSeatData(null);
                   }}
-                  aria-label="Close movie details"
+                  aria-label={t('Close movie details')}
                 >
                   ×
                 </button>
               </div>
               {selectedMovie.description && <p className="movie-description">{selectedMovie.description}</p>}
-              <h3 className="subheading">Choose a screening</h3>
+              <h3 className="subheading">{t('Choose a screening')}</h3>
               {visibleScreenings.length ? (
                 <div className="screening-list">
                   {visibleScreenings.map((screening) => {
@@ -2334,7 +2397,7 @@ export default function HomePage() {
                           setHoldSeconds(15 * 60);
                         }}
                       >
-                        <span>{formatDate(screening.starts_at)}</span>
+                        <span>{formatDate(screening.starts_at, displayLocale)}</span>
                         <small>
                           {screening.auditorium} · {screening.available_seats} seats left
                         </small>
@@ -2348,7 +2411,7 @@ export default function HomePage() {
                   })}
                 </div>
               ) : (
-                <p className="empty-state">No upcoming screenings are available for this movie.</p>
+                <p className="empty-state">{t('No upcoming screenings are available for this movie.')}</p>
               )}
 
               {selectedScreening && seatData && !bookingResult && (
@@ -2362,11 +2425,12 @@ export default function HomePage() {
                     onChangeWheelchairSpaces={updateWheelchairSpaces}
                     holdSecondsRemaining={holdSeconds}
                     onNotify={(msg) => setNotice(msg)}
+                    translationsEnabled={guestExperience}
                   />
 
                   <form className="booking-form" onSubmit={submitBooking}>
                     <div className="checkout-mode-selector">
-                      <span className="section-kicker">BOOKING METHOD</span>
+                      <span className="section-kicker">{t('BOOKING METHOD')}</span>
                       <div className="mode-cards">
                         <label className={`mode-card ${paymentMode === 'online' ? 'active' : ''}`}>
                           <input
@@ -2376,8 +2440,8 @@ export default function HomePage() {
                             checked={paymentMode === 'online'}
                             onChange={() => setPaymentMode('online')}
                           />
-                          <strong>1. Pay Online Now (Guest or Member)</strong>
-                          <small>No account required · Max 6 tickets per payment · Cancel at least 2 hours before showtime</small>
+                          <strong>{t('1. Pay Online Now (Guest or Member)')}</strong>
+                          <small>{t('No account required · Max 6 tickets per payment · Cancel at least 2 hours before showtime')}</small>
                         </label>
                         <label className={`mode-card ${paymentMode === 'counter' ? 'active' : ''}`}>
                           <input
@@ -2387,23 +2451,26 @@ export default function HomePage() {
                             checked={paymentMode === 'counter'}
                             onChange={() => setPaymentMode('counter')}
                           />
-                          <strong>2. Reserve &amp; Pay at Theater Counter</strong>
-                          <small>Requires Customer Account · Pay at least 2 hours before showtime · Unpaid reservations expire at the deadline</small>
+                          <strong>{t('2. Reserve & Pay at Theater Counter')}</strong>
+                          <small>{t('Requires Customer Account · Pay at least 2 hours before showtime · Unpaid reservations expire at the deadline')}</small>
                         </label>
                       </div>
                     </div>
 
                     {paymentMode === 'counter' && (!customerAccount || !customerToken) && (
                       <div className="counter-auth-banner">
-                        <span>Counter reservations require a registered Customer Account.</span>
-                        <button type="button" className="button button-secondary" onClick={() => setView('account')}>
-                          Sign in / Register
+                        <span>{t('Counter reservations require a registered Customer Account.')}</span>
+                        <button type="button" className="button button-secondary" onClick={() => {
+                          setCustomerAuthMode('signin');
+                          setView('account');
+                        }}>
+                          {t('Sign in / Register')}
                         </button>
                       </div>
                     )}
 
                     <label>
-                      Your name
+                      {t('Your name')}
                       <input
                         required
                         maxLength="120"
@@ -2413,7 +2480,7 @@ export default function HomePage() {
                       />
                     </label>
                     <label>
-                      Email for your confirmation
+                      {t('Email for your confirmation')}
                       <input
                         required
                         type="email"
@@ -2423,7 +2490,7 @@ export default function HomePage() {
                       />
                     </label>
                     <label style={{ gridColumn: '1 / -1' }}>
-                      Child tickets (Age 12 or under — 50% OFF: €{unitChildPrice.toFixed(2)} each)
+                      {t('Child tickets (Age 12 or under — 50% OFF: €{price} each)', { price: unitChildPrice.toFixed(2) })}
                       <select
                         value={childSeatCount}
                         onChange={(e) => setChildSeatCount(Number(e.target.value))}
@@ -2444,12 +2511,12 @@ export default function HomePage() {
                         onChange={(e) => setApplyLoyaltyTenPack(e.target.checked)}
                       />
                       <span>
-                        <strong>Registered Member 10-Ticket Loyalty Bundle (50% OFF)</strong> —{' '}
+                        <strong>{t('Registered Member 10-Ticket Loyalty Bundle (50% OFF)')}</strong> —{' '}
                         {customerAccount
                           ? totalSelectedTickets >= 10
-                            ? '50% Member 10-Ticket Discount applied!'
-                            : 'Select 10 or more tickets to unlock 50% Member Bundle'
-                          : 'Sign in to a Customer Account to unlock 50% off for 10 tickets'}
+                            ? t('50% Member 10-Ticket Discount applied!')
+                            : t('Select 10 or more tickets to unlock 50% Member Bundle')
+                          : t('Sign in to a Customer Account to unlock 50% off for 10 tickets')}
                       </span>
                     </label>
                     <div className="booking-total">
@@ -2457,12 +2524,12 @@ export default function HomePage() {
                         <span>
                           {combinedBookingItems.length
                             ? combinedBookingItems.join(' + ')
-                            : 'Select your seats or open wheelchair space'}{' '}
+                            : t('Select your seats or open wheelchair space')}{' '}
                           · {totalSelectedTickets} / {MAX_TICKETS_PER_PAYMENT}{' '}
                           {totalSelectedTickets === 1 ? 'ticket' : 'tickets'} (max 6 per payment)
                         </span>
                         <small className="seat-rule-sub">
-                          {adultSeatCount} Adult (€{unitBasePrice.toFixed(2)})
+                          {adultSeatCount} {t('Adult (€{price})', { price: unitBasePrice.toFixed(2) })}
                           {childSeatCount > 0 ? ` · ${childSeatCount} Child ≤12 (50% OFF: €${unitChildPrice.toFixed(2)})` : ''}
                           {wheelchairSpaces > 0
                             ? ` · ${wheelchairSpaces} Wheelchair Open Space (20% OFF: €${unitWheelchairPrice.toFixed(2)})`
@@ -2492,9 +2559,9 @@ export default function HomePage() {
                       >
                         {paymentMode === 'online'
                           ? redirectingToStripe
-                            ? 'Redirecting to Stripe Checkout…'
-                            : `Proceed to Stripe Hosted Checkout (€${computedTotalPriceEur}) ↗`
-                          : 'Reserve seats (Pay at counter)'}
+                            ? t('Redirecting to Stripe Checkout…')
+                            : t('Proceed to Stripe Hosted Checkout (€{amount}) ↗', { amount: computedTotalPriceEur })
+                          : t('Reserve seats (Pay at counter)')}
                       </button>
                     </div>
 
@@ -2647,7 +2714,7 @@ export default function HomePage() {
                                 <div>
                                   <strong>{selectedMovie.title}</strong>
                                   <small>
-                                    {formatDate(selectedScreening.starts_at)} · {seatData.screening.auditorium}
+                                    {formatDate(selectedScreening.starts_at, displayLocale)} · {seatData.screening.auditorium}
                                   </small>
                                 </div>
                                 <span>€{computedTotalPriceEur}</span>
@@ -2769,7 +2836,7 @@ export default function HomePage() {
                     </span>
                     <h3>
                       {bookingResult.paymentMode === 'counter'
-                        ? 'Your seats are reserved.'
+                        ? t('Your seats are reserved.')
                         : 'Stripe Payment verified! Booking status: pending_payment → paid.'}
                     </h3>
                     <p>
@@ -2791,21 +2858,23 @@ export default function HomePage() {
                       {bookingResult.booking.movie_title} · Seats: <strong>{bookingResult.booking.seats.join(', ')}</strong>{' '}
                       · Total: <strong>€{Number(bookingResult.booking.total_price).toFixed(2)}</strong> (
                       {bookingResult.paymentMode === 'counter'
-                        ? 'Unpaid — Pay at Counter'
+                        ? t('Unpaid — Pay at Counter')
                         : 'status: "paid" · webhook: checkout.session.completed'})
                     </p>
                     <p className={bookingResult.emailStatus === 'sent' ? 'email-sent' : 'email-warning'}>
                       {bookingResult.booking.status === 'cancelled'
                         ? 'This booking has been cancelled and its seats have been released back to the auditorium.'
                         : bookingResult.paymentMode === 'counter'
-                          ? 'Counter reservation saved. Pay at least two hours before showtime; unpaid reservations expire then.'
+                          ? t('Counter reservation saved. Pay at least two hours before showtime; unpaid reservations expire then.')
                           : '✓ Verified via Stripe Hosted Checkout & webhook event checkout.session.completed.'}
                     </p>
                     {bookingResult.booking.status === 'confirmed' && (
                       <p className="cancel-window-note">
                         {formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)
-                          ? `⏱ Cancellation closes two hours before showtime (${formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)} remaining).`
-                          : 'Cancellation is closed within two hours of showtime.'}
+                          ? t('Cancellation closes two hours before showtime ({time} remaining).', {
+                              time: formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)
+                            })
+                          : t('Cancellation is closed within two hours of showtime.')}
                       </p>
                     )}
                     <div className="form-actions" style={{ marginTop: '14px' }}>
@@ -2822,7 +2891,7 @@ export default function HomePage() {
                           setNotice('Ready for your next payment — select up to 6 additional tickets for this screening.');
                         }}
                       >
-                        Need more than 6 tickets? Book additional seats (2nd payment) →
+                        {t('Need more than 6 tickets? Book additional seats (2nd payment) →')}
                       </button>
                       {bookingResult.booking.status === 'confirmed' &&
                         Boolean(formatTimeUntilStart(getCancellationCutoff(bookingResult.booking.starts_at), clockMs)) && (
@@ -2832,7 +2901,7 @@ export default function HomePage() {
                             disabled={cancellingCustomerBooking}
                             onClick={() => customerCancelBooking(bookingResult.booking)}
                           >
-                            {cancellingCustomerBooking ? 'Cancelling…' : 'Cancel this booking'}
+                            {cancellingCustomerBooking ? t('Cancelling…') : t('Cancel this booking')}
                           </button>
                         )}
                     </div>
@@ -2855,58 +2924,76 @@ export default function HomePage() {
 
       {view === 'account' && (
         <section className="workspace-section">
-          <span className="section-kicker">CUSTOMER ACCOUNT</span>
-          <h1>Member access.</h1>
+          <span className="section-kicker">{t('CUSTOMER ACCOUNT')}</span>
+          <h1>{customerAuthMode === 'signup' ? t('Create your account') : t('Welcome back')}</h1>
           <p className="workspace-intro">
-            Guests can purchase tickets online without an account. Sign in or register below to reserve up to 6 seats
-            and pay at the theater counter (at least 2 hours before showtime).
+            {t('Guests can purchase tickets online without an account. Sign in or register below to reserve up to 6 seats and pay at the theater counter (at least 2 hours before showtime).')}
           </p>
           {customerAccount ? (
             <article className="result-card">
-              <span className="section-kicker">SIGNED IN</span>
+              <span className="section-kicker">{t('SIGNED IN')}</span>
               <h2>{customerAccount.name}</h2>
-              <p>Email: {customerAccount.email}</p>
+              <p>{t('Email: {email}', { email: customerAccount.email })}</p>
               <div className="form-actions" style={{ marginTop: '16px' }}>
                 <button className="button button-primary" onClick={() => setView('movies')}>
-                  Browse movies
+                  {t('Browse movies')}
                 </button>
                 <button className="button button-secondary" onClick={handleCustomerLogout}>
-                  Sign out
+                  {t('Sign out')}
                 </button>
               </div>
             </article>
           ) : (
             <form className="stack-form retrieve-form" onSubmit={handleCustomerAuth}>
+              {customerAuthMode === 'signup' && (
+                <label>
+                  {t('Full name (optional)')}
+                  <input
+                    autoComplete="name"
+                    value={accountForm.name}
+                    onChange={(e) => setAccountForm({ ...accountForm, name: e.target.value })}
+                  />
+                </label>
+              )}
               <label>
-                Full name
-                <input
-                  required
-                  value={accountForm.name}
-                  onChange={(e) => setAccountForm({ ...accountForm, name: e.target.value })}
-                />
-              </label>
-              <label>
-                Email
+                {t('Email')}
                 <input
                   required
                   type="email"
+                  autoComplete="email"
                   value={accountForm.email}
                   onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })}
                 />
               </label>
               <label>
-                Password
+                {t('Password')}
                 <input
                   required
                   type="password"
                   minLength="6"
+                  autoComplete={customerAuthMode === 'signup' ? 'new-password' : 'current-password'}
                   value={accountForm.password}
                   onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })}
                 />
               </label>
               <button className="button button-primary" type="submit">
-                Sign in / Register
+                {customerAuthMode === 'signup' ? t('Create account') : t('Sign in')}
               </button>
+              <p className="auth-mode-switch">
+                {customerAuthMode === 'signup' ? t('Already have an account?') : t("Don't have an account?")}
+                {' '}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setCustomerAuthMode(customerAuthMode === 'signup' ? 'signin' : 'signup');
+                    setAccountForm({ name: '', email: accountForm.email, password: '' });
+                    setError('');
+                  }}
+                >
+                  {customerAuthMode === 'signup' ? t('Sign in') : t('Sign up')}
+                </button>
+              </p>
             </form>
           )}
         </section>
@@ -2914,12 +3001,12 @@ export default function HomePage() {
 
       {view === 'retrieve' && (
         <section className="workspace-section">
-          <span className="section-kicker">YOUR RESERVATION</span>
-          <h1>Find your booking.</h1>
-          <p className="workspace-intro">Enter the reference from your confirmation and the email used to book.</p>
+          <span className="section-kicker">{t('YOUR RESERVATION')}</span>
+          <h1>{t('Find your booking.')}</h1>
+          <p className="workspace-intro">{t('Enter the reference from your confirmation and the email used to book.')}</p>
           <form className="stack-form retrieve-form" onSubmit={retrieveBooking}>
             <label>
-              Booking reference
+              {t('Booking reference')}
               <input
                 required
                 placeholder="FH-A1B2C3D4E5"
@@ -2928,7 +3015,7 @@ export default function HomePage() {
               />
             </label>
             <label>
-              Booking email
+              {t('Booking email')}
               <input
                 required
                 type="email"
@@ -2936,14 +3023,14 @@ export default function HomePage() {
                 onChange={(event) => setBookingLookup({ ...bookingLookup, email: event.target.value })}
               />
             </label>
-            <button className="button button-primary">Retrieve booking</button>
+            <button className="button button-primary">            {t('Retrieve booking')}</button>
           </form>
           {retrievedBooking && (
             <article className="result-card">
               <span className="section-kicker">BOOKING {retrievedBooking.status.toUpperCase()}</span>
               <h2>{retrievedBooking.movie_title}</h2>
               <p>
-                {formatDate(retrievedBooking.starts_at)} · {retrievedBooking.auditorium}
+                {formatDate(retrievedBooking.starts_at, displayLocale)} · {retrievedBooking.auditorium}
               </p>
               <p>
                 Seats: {retrievedBooking.seats.join(', ')} · Total: €{Number(retrievedBooking.total_price).toFixed(2)}
@@ -2973,12 +3060,12 @@ export default function HomePage() {
                       disabled={cancellingCustomerBooking}
                       onClick={() => customerCancelBooking(retrievedBooking)}
                     >
-                      {cancellingCustomerBooking ? 'Cancelling…' : 'Cancel booking & release seats'}
+                      {cancellingCustomerBooking ? t('Cancelling…') : t('Cancel booking & release seats')}
                     </button>
                   </div>
                 ) : (
                   <p className="cancel-closed-note">
-                    Cancellation is closed within two hours of showtime.
+                    {t('Cancellation is closed within two hours of showtime.')}
                   </p>
                 )
               ) : (
@@ -3686,7 +3773,7 @@ export default function HomePage() {
           )}
         </section>
       )}
-      <Footer onNavigate={setView} />
+      <Footer onNavigate={setView} translationsEnabled={guestExperience} />
     </main>
   );
 }

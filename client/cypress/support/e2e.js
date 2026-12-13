@@ -44,10 +44,10 @@ export const screening = {
 export function stubPublicCatalog() {
   cy.intercept('GET', '**/api/movies/featured', [e2eMovie]).as('featuredMovies');
   cy.intercept('GET', '**/api/movies/genres', [e2eMovie.genre, upcomingMovie.genre]).as('movieGenres');
-  cy.intercept('GET', '**/api/movies*', (req) => {
-    if (req.url.includes('/api/movies/')) return;
-    req.reply([e2eMovie, upcomingMovie]);
-  }).as('movies');
+  cy.intercept(
+    { method: 'GET', pathname: '/api/movies' },
+    [e2eMovie, upcomingMovie]
+  ).as('movies');
   cy.intercept('GET', '**/api/movies/101', e2eMovie).as('movieDetails');
   cy.intercept('GET', '**/api/movies/101/screenings', [screening]).as('screenings');
   cy.intercept('GET', '**/api/screenings/201/seats', {
@@ -69,14 +69,27 @@ export function stubPublicCatalog() {
 }
 
 export function stubCustomerAuth() {
-  cy.intercept('POST', '**/api/auth/customer', {
-    isNewAccount: true,
-    token: 'cypress-customer-token',
-    account: {
+  cy.intercept('POST', '**/api/auth/customer', (req) => {
+    const account = {
       id: 501,
       name: 'Cypress Customer',
       email: 'cypress@example.com',
       role: 'customer'
+    };
+    if (req.body.mode === 'signup') {
+      req.reply({ statusCode: 201, body: { isNewAccount: true, account } });
+    } else if (req.body.mode === 'signin'
+      && req.body.email === account.email
+      && req.body.password === 'test-password') {
+      req.reply({
+        statusCode: 200,
+        body: { isNewAccount: false, token: 'cypress-customer-token', account }
+      });
+    } else {
+      req.reply({
+        statusCode: 401,
+        body: { message: 'Email or password is incorrect.' }
+      });
     }
   }).as('customerAuth');
 }

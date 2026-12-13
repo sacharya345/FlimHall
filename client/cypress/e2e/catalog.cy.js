@@ -7,27 +7,29 @@ describe('Public movie catalogue', () => {
 
   it('loads the app and switches between Now Playing and Coming Soon', () => {
     cy.visit('/');
-    cy.contains('Find your film.');
+    cy.contains('Find your next film.');
     cy.contains('Cypress Test Movie');
 
     cy.contains('button', 'Coming Soon').click();
-    cy.contains('On the horizon.');
+    cy.contains('h2', 'Find your next film.');
+    cy.contains('button[aria-pressed="true"]', 'Coming Soon');
     cy.contains('Cypress Coming Soon');
   });
 
   it('filters movies by title', () => {
     cy.visit('/');
-    cy.get('input[aria-label="Search movies by title"]').type('Cypress Test');
+    cy.get('input[type="search"]').type('Cypress Test');
     cy.contains('Cypress Test Movie');
-    cy.get('.movie-grid').should('contain', 'Cypress Test Movie');
+    cy.get('.guest-film-row').should('contain', 'Cypress Test Movie');
   });
 
-  it('opens the customer account and staff navigation views', () => {
+  it('shows only guest account entry in the header and keeps staff access in the footer', () => {
     cy.visit('/');
-    cy.contains('button', 'Customer Account').click();
-    cy.contains('Member access.');
+    cy.get('.nav').should('not.exist');
+    cy.contains('button', 'Sign in / Sign up').click();
+    cy.contains('h1', 'Welcome back');
 
-    cy.contains('button', 'Staff').click();
+    cy.contains('button', 'Staff Portal').click();
     cy.contains('Welcome back.');
   });
 });

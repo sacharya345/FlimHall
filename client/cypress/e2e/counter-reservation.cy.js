@@ -1,4 +1,9 @@
-import { stubCounterBooking, stubCustomerAuth, stubPublicCatalog } from '../support/e2e';
+import {
+  screening,
+  stubCounterBooking,
+  stubCustomerAuth,
+  stubPublicCatalog
+} from '../support/e2e';
 
 describe('Counter reservation flow', () => {
   beforeEach(() => {
@@ -9,12 +14,19 @@ describe('Counter reservation flow', () => {
 
   it('signs in, chooses a screening and seat, and reserves for counter payment', () => {
     cy.visit('/');
-    cy.contains('button', 'Customer Account').click();
-    cy.contains('label', 'Full name').find('input').type('Cypress Customer');
+    cy.wait('@movies');
+    cy.wait('@movieGenres');
+    cy.contains('button', 'Sign in / Sign up').click();
+    cy.contains('form button', 'Sign up').click();
+    cy.contains('label', 'Full name (optional)').find('input').type('Cypress Customer');
     cy.contains('label', 'Email').find('input').type('cypress@example.com');
     cy.contains('label', 'Password').find('input').type('test-password');
-    cy.contains('button', 'Sign in / Register').click();
-    cy.wait('@customerAuth');
+    cy.contains('button', 'Create account').click();
+    cy.wait('@customerAuth').its('request.body.mode').should('eq', 'signup');
+
+    cy.contains('label', 'Password').find('input').type('test-password');
+    cy.contains('form button', 'Sign in').click();
+    cy.wait('@customerAuth').its('request.body.mode').should('eq', 'signin');
 
     cy.contains('button', 'Browse movies').click();
     cy.contains('.movie-card', 'Cypress Test Movie').within(() => {
@@ -22,7 +34,10 @@ describe('Counter reservation flow', () => {
     });
     cy.contains('button', 'View showtimes').click();
 
-    cy.wait('@screenings');
+    cy.wait('@screenings')
+      .its('response.body')
+      .should('deep.equal', [screening]);
+    cy.get('.screening-option').should('have.length', 1);
     cy.get('.screening-option').first().click();
     cy.wait('@seatMap');
 

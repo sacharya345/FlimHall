@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLanguage } from '../i18n/useLanguage';
 import { apiRequest, fetchFeaturedMovies } from '../services/api';
 import './FeaturedMovieCarousel.css';
 
@@ -34,8 +35,17 @@ export default function FeaturedMovieCarousel({
   onBookTickets,
   onShowtimes,
   activeCatalogTab = 'now-playing',
-  onCatalogTabChange
+  onCatalogTabChange,
+  translationsEnabled = true
 }) {
+  const { t: translate } = useLanguage();
+  const t = translationsEnabled
+    ? translate
+    : (key, values = {}) =>
+        Object.entries(values).reduce(
+          (message, [name, value]) => message.replaceAll(`{${name}}`, String(value)),
+          key
+        );
   const [featuredMovies, setFeaturedMovies] = useState([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -184,12 +194,12 @@ export default function FeaturedMovieCarousel({
         <div className="featured-carousel-status" role="status">
           <span>
             {loading
-              ? 'Loading featured movies from database…'
-              : fetchError || 'No featured movies found in database.'}
+              ? t('Loading featured movies from database…')
+              : fetchError || t('No featured movies found in database.')}
           </span>
           {!loading && (
             <button type="button" className="text-button" onClick={loadFeatured}>
-              Retry
+              {t('Retry')}
             </button>
           )}
         </div>
@@ -235,8 +245,8 @@ export default function FeaturedMovieCarousel({
         {/* Left column: movie information and actions */}
         <div className="featured-carousel-info">
           <span className="featured-eyebrow">
-            <span className="featured-dot" aria-hidden="true" /> FEATURED MOVIE
-            {loading && <small className="featured-sync-tag">Syncing…</small>}
+            <span className="featured-dot" aria-hidden="true" /> {t('FEATURED MOVIE')}
+            {loading && <small className="featured-sync-tag">{t('Syncing…')}</small>}
           </span>
 
           <div className="featured-genre-row">
@@ -265,35 +275,35 @@ export default function FeaturedMovieCarousel({
               className="featured-btn featured-btn-primary"
               onClick={() => onBookTickets?.(targetMovie)}
             >
-              Book tickets <span className="featured-btn-icon" aria-hidden="true">↗</span>
+              {t('Book tickets')} <span className="featured-btn-icon" aria-hidden="true">↗</span>
             </button>
             <button
               type="button"
               className="featured-btn featured-btn-secondary"
               onClick={() => openMovieDetails(targetMovie)}
             >
-              See details
+              {t('See details')}
             </button>
           </div>
 
-          <div className="featured-controls" aria-label="Carousel navigation">
+          <div className="featured-controls"           aria-label={t('Carousel navigation')}>
             <button
               type="button"
               className="featured-arrow-btn"
               onClick={goToPrev}
-              aria-label="Previous featured movie"
+              aria-label={t('Previous featured movie')}
             >
               ‹
             </button>
 
-            <div className="featured-dots" role="tablist" aria-label="Choose featured movie">
+            <div className="featured-dots" role="tablist" aria-label={t('Choose featured movie')}>
               {activeList.map((movie, idx) => (
                 <button
                   key={movie.id || movie.title}
                   type="button"
                   role="tab"
                   aria-selected={idx === safeIndex}
-                  aria-label={`Show ${movie.title}`}
+                  aria-label={t('Show {title}', { title: movie.title })}
                   className={idx === safeIndex ? 'featured-dot-btn active' : 'featured-dot-btn'}
                   onClick={() => setActiveIndex(idx)}
                 />
@@ -304,7 +314,7 @@ export default function FeaturedMovieCarousel({
               type="button"
               className="featured-arrow-btn"
               onClick={goToNext}
-              aria-label="Next featured movie"
+              aria-label={t('Next featured movie')}
             >
               ›
             </button>
@@ -362,7 +372,7 @@ export default function FeaturedMovieCarousel({
               scrollToCatalogue();
             }}
           >
-            Now Playing
+            {t('Now Playing')}
           </button>
           <button
             type="button"
@@ -373,14 +383,14 @@ export default function FeaturedMovieCarousel({
               scrollToCatalogue();
             }}
           >
-            Coming Soon
+            {t('Coming Soon')}
           </button>
           <button
             type="button"
             className="featured-tab-pill"
             onClick={() => onBookTickets?.(targetMovie)}
           >
-            Showtimes
+            {t('Showtimes')}
           </button>
         </div>
 
@@ -388,7 +398,7 @@ export default function FeaturedMovieCarousel({
           type="button"
           className="featured-scroll-down"
           onClick={scrollToCatalogue}
-          aria-label="Scroll down to movie catalogue"
+          aria-label={t('Scroll down to movie catalogue')}
         >
           ↓
         </button>
@@ -409,14 +419,14 @@ export default function FeaturedMovieCarousel({
           >
             <div className="featured-trailer-modal-head">
               <div>
-                <span className="featured-eyebrow">OFFICIAL TRAILER</span>
+                <span className="featured-eyebrow">{t('OFFICIAL TRAILER')}</span>
                 <h3>{trailerModalMovie.title}</h3>
               </div>
               <button
                 type="button"
                 className="icon-button"
                 onClick={() => setTrailerModalMovie(null)}
-                aria-label="Close trailer"
+                aria-label={t('Close trailer')}
               >
                 ×
               </button>
@@ -431,7 +441,7 @@ export default function FeaturedMovieCarousel({
                 />
               ) : (
                 <div className="featured-trailer-unavailable">
-                  <p>Trailer preview is currently unavailable for {trailerModalMovie.title}.</p>
+                  <p>{t('Trailer preview is currently unavailable for {title}.', { title: trailerModalMovie.title })}</p>
                 </div>
               )}
             </div>
@@ -453,14 +463,14 @@ export default function FeaturedMovieCarousel({
           >
             <div className="featured-trailer-modal-head">
               <div>
-                <span className="featured-eyebrow">MOVIE DETAILS</span>
+                <span className="featured-eyebrow">{t('MOVIE DETAILS')}</span>
                 <h3 id="featured-details-title">{detailsModalMovie.title}</h3>
               </div>
               <button
                 type="button"
                 className="icon-button"
                 onClick={() => setDetailsModalMovie(null)}
-                aria-label="Close movie details"
+                aria-label={t('Close movie details')}
               >
                 ×
               </button>
@@ -472,9 +482,9 @@ export default function FeaturedMovieCarousel({
               {detailsModalMovie.release_year && <span>{detailsModalMovie.release_year}</span>}
             </div>
             <p className="featured-details-description">
-              {detailsModalMovie.description || 'No description is available for this movie yet.'}
+              {detailsModalMovie.description || t('No description is available for this movie yet.')}
             </p>
-            {detailsLoading && <p className="featured-details-status">Loading full movie details…</p>}
+            {detailsLoading && <p className="featured-details-status">{t('Loading full movie details…')}</p>}
             {detailsError && <p className="featured-details-status" role="alert">{detailsError}</p>}
             <div className="featured-details-actions">
               <button
@@ -485,7 +495,7 @@ export default function FeaturedMovieCarousel({
                   onShowtimes?.(detailsModalMovie);
                 }}
               >
-                View showtimes
+                {t('View showtimes')}
               </button>
             </div>
           </div>
