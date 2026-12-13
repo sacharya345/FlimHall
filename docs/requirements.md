@@ -1,4 +1,4 @@
-# FlimHall (RIO Movie Theaters) — Requirements Specification
+# FlimHall — Requirements Specification
 
 **Course:** Advanced Web Applications Project (`ID00CS47-3007`, Oamk)  
 **Team G:** Ashish Kumar Nuniya, Sagar Acharya, Rubayat Kabir Tonmoy  
@@ -9,7 +9,7 @@
 
 ## 1. Project Overview & Business Goals
 
-- **Project name:** FlimHall (RIO Movie Theaters — Oulu & Tampere)
+- **Project name:** FlimHall (Oulu & Tampere Cinema Locations)
 - **Technology stack:** React 19 (Vite), Node.js 22, Express 5, PostgreSQL 18, Stripe Test API, Brevo Transactional Email API, Render Cloud.
 - **Business purpose:** Provide a web platform where cinema customers can browse current and upcoming movies across Oulu and Tampere auditoriums, inspect real-time seat availability, purchase tickets online without an account or reserve seats for counter payment with a member account, retrieve bookings, and cancel eligible tickets before the cutoff deadline. Theater staff and administrators manage movies, screenings, counter payments, cancellations, and staff accounts through role-protected tools.
 - **User roles:**
@@ -72,7 +72,7 @@ Every approved requirement is linked to its customer source, `Given / When / The
 | **BR-01** | Permission | **Staff-Only Seat `#1` (`A1`):** Seat `A1` in every auditorium is reserved permanently for theater staff and cannot be selected or booked by customers (`400 Bad Request`). |
 | **BR-02** | Limit | **6-Ticket Maximum per Payment:** A single booking/payment cannot exceed 6 tickets. Customers purchasing 7 or more tickets complete a second booking and payment for additional seats. |
 | **BR-03** | Exception | **Auditorium Layout & Discounts:** Auditoriums use 10 seats per row with snake numbering from the front screen, skipping Row 13 and Seat `#13`. Child tickets (age <= 12) receive a 50% discount; open wheelchair spaces in front of Row 1 receive a 20% discount. |
-| **BR-04** | Limit | **RIO Cinema Locations & Operating Window:** Supported venues are RIO Oulu (`Kauppurienkatu 45, 90100 Oulu`) and RIO Tampere (`Hämeenkatu 27, 33100 Tampere`), each operating 100-seat (`10×10`) and 200-seat (`20×10`) halls between `11:00` and `22:00` (`Europe/Helsinki`). |
+| **BR-04** | Limit | **FlimHall Cinema Locations & Operating Window:** Supported venues are FlimHall Oulu (`Kauppurienkatu 45, 90100 Oulu`) and FlimHall Tampere (`Hämeenkatu 27, 33100 Tampere`), each operating 100-seat (`10×10`) and 200-seat (`20×10`) halls between `11:00` and `22:00` (`Europe/Helsinki`). |
 | **BR-05** | Limit | **Seat Selection Hold & Counter Cutoff:** Active UI seat selections carry a 15-minute countdown timer. Unpaid `PAY_AT_COUNTER` reservations close 2 hours before `starts_at` and automatically expire 2 hours before `starts_at`. |
 | **BR-06** | Limit & Success | **2-Hour Cancellation & Refund Rule:** Cancellations are permitted only until 2 hours before `starts_at`. Stripe-paid bookings issue an idempotent Stripe refund before releasing seats; if Stripe cannot complete the refund, the booking remains active. Counter-paid cancellations set `refund_status = 'manual_required'`. |
 | **BR-07** | Conflict | **Concurrent Seat Locking:** Seat booking transactions execute `SELECT ... FROM screenings WHERE id = $1 FOR UPDATE`, serializing concurrent requests for the same screening so only the first transaction commits and any conflicting seat request rolls back with `HTTP 409 Conflict`. |
@@ -98,7 +98,7 @@ Every approved requirement is linked to its customer source, `Given / When / The
 
 - **Q1 — Customer Accounts vs. Guest Checkout:** Guests can purchase tickets online without registering; optional customer registration/login is required only for *Reserve & Pay at Theater Counter*.
 - **Q2 — Payment Methods:** Both online payment (Stripe Hosted Checkout in Test Mode) and cinema counter reservation (`PAY_AT_COUNTER`, closing/expiring 2 hours before showtime) are supported in Euros (`EUR`).
-- **Q3 — Cinema Locations & Capacities:** Multi-location support for RIO Oulu (`Kauppurienkatu 45`) and RIO Tampere (`Hämeenkatu 27`) with 100-seat and 200-seat auditoriums.
+- **Q3 — Cinema Locations & Capacities:** Multi-location support for FlimHall Oulu (`Kauppurienkatu 45`) and FlimHall Tampere (`Hämeenkatu 27`) with 100-seat and 200-seat auditoriums.
 - **Q4 — Cancellation & Refunds:** Both customers and staff can cancel confirmed bookings up to 2 hours before showtime; online Stripe payments trigger automatic idempotent Stripe refunds, and counter-paid tickets flag manual staff refund completion.
 - **Q5 — Confirmation & Alerts:** Customers receive an on-screen receipt (`FH-...`) plus an email confirmation via Brevo HTTPS API (`port 443`); administrators receive a new-booking alert email.
 - **Q6 — Auditorium Seat Rules:** Seat `A1` is reserved for staff only, Row 13 and Seat `#13` are skipped, single-seat gaps are detected, maximum 6 tickets per payment, child 50% discount, and front-row open wheelchair area 20% discount.
@@ -128,7 +128,7 @@ Every approved requirement is linked to its customer source, `Given / When / The
 | Version | Date | Source | Classification | Summary of Agreed Change | Status |
 |---|---|---|---|---|---|
 | `v1.0` | 2026-10-30 | Initial client brief | Baseline | Core movie browsing, seat selection, guest booking (`FR-01`–`FR-15`), measurable `NFR-01`–`NFR-05`, PostgreSQL schema `001`–`002`. | Approved |
-| `v1.1` | 2026-11-19 | Weekly client review | Scope clarification | Added RIO Oulu & Tampere 100/200-seat auditoriums, snake numbering, Row 13/#13 skip, single-seat gap check, EUR pricing, child (50%) & wheelchair (20%) discounts (`003`–`004`). | Approved |
+| `v1.1` | 2026-11-19 | Weekly client review | Scope clarification | Added FlimHall Oulu & Tampere 100/200-seat auditoriums, snake numbering, Row 13/#13 skip, single-seat gap check, EUR pricing, child (50%) & wheelchair (20%) discounts (`003`–`004`). | Approved |
 | `v1.2` | 2026-12-03 | Weekly client review | Added requirements | Integrated Stripe Hosted Checkout (Test Mode), enforced max 6 tickets per single payment (`BR-02`), locked Seat `A1` for staff only (`BR-01`), and set `11:00`–`22:00` screening hours. | Approved |
 | `v1.3` | 2026-12-08 | Weekly client review | Added requirements | Added dynamic 6-movie Featured Hero Carousel (`005_featured_movies.sql`) and *Coming Soon* `release_date` support (`006`–`007`). | Approved |
 | `v1.4` | 2026-12-11 | Final sprint review | Change & verification | Finalized 2-hour cancellation & unpaid counter expiry lifecycle (`008_booking_payment_lifecycle.sql`), automatic idempotent Stripe refunds, Brevo HTTPS email delivery on Render, and 26 automated backend unit tests. | Approved |
